@@ -11,7 +11,7 @@ const TOLERANCIA_FX = 10;
 
 export const FONTES = {
   b3: 'B3 · arquivo COTAHIST', brapi: 'brapi.dev', lista: 'brapi.dev · lista pública', td: 'Twelve Data', bcb: 'Banco Central · PTAX venda',
-  manual: 'informada por você', operacao: 'preço da sua operação', demo: 'fictícia (demonstração)', csv: 'arquivo de preços importado'
+  manual: 'informada por você', operacao: 'preço da sua operação', tesouro: 'Tesouro Nacional · preço de resgate', demo: 'fictícia (demonstração)', csv: 'arquivo de preços importado'
 };
 
 export class Precos {

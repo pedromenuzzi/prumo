@@ -2,6 +2,7 @@
 // Nada é gravado aqui: as propostas passam pela tela de conferência.
 import { lerData, lerNumero, numeroAmbiguo, semAcento } from '../formato.js';
 import { aliquotaJcp } from '../motor/impostos.js';
+import { lerTitulo } from '../motor/tesouro.js';
 
 const chave = t => semAcento(t).toLowerCase().replace(/[^a-z0-9]/g, '');
 export const LAYOUTS = {
@@ -105,7 +106,7 @@ function negociacao(p, pegar, { num, dia }) {
   Object.assign(p.dados, { tipo: op, ticker, mercado: 'B3', data: dia(pegar('datadonegocio')), quantidade: num(pegar('quantidade'), 'Quantidade'), preco: num(pegar('preco'), 'Preço'), taxas: 0, conta: nomeDaCorretora(pegar('instituicao')) });
 }
 
-const RENDAS = [[/^juros sobre capital/, 'jcp'], [/^dividendo/, 'dividendo'], [/^rendimento/, 'rendimento'], [/^amortizac/, 'amortizacao'], [/^(reembolso|restituic)/, 'outro']];
+const RENDAS = [[/^juros sobre capital/, 'jcp'], [/^(pagamento de )?juros/, 'juros'], [/^dividendo/, 'dividendo'], [/^rendimento/, 'rendimento'], [/^amortizac/, 'amortizacao'], [/^(reembolso|restituic)/, 'outro']];
 function valores(p, qtd, unit, liquidoInformado, tipo, data) {
   // A planilha traz o valor pago; quando ele é menor que quantidade × valor unitário, a diferença é imposto retido.
   // A B3 arredonda o valor unitário em três casas: com muitas ações, isso muda o total em vários centavos.
@@ -124,7 +125,9 @@ const arred = v => Math.round(v * 100) / 100;
 function movimentacao(p, pegar, { num, dia, parentes }) {
   const mov = semAcento(pegar('movimentacao')).toLowerCase().trim(), credito = chave(pegar('entradasaida')).startsWith('cred');
   const produto = String(pegar('produto')), ticker = doProduto(produto), data = dia(pegar('data'));
-  if (FORA.test(semAcento(produto)) || !TICKER.test(ticker)) return ignorar(p, 'Renda fixa, Tesouro e derivativos não são acompanhados.');
+  const titulo = lerTitulo(produto);
+  if (titulo) return doTesouro(p, titulo, pegar, { num, mov, credito, data });
+  if (FORA.test(semAcento(produto)) || !TICKER.test(ticker)) return ignorar(p, 'Renda fixa e derivativos não são acompanhados.');
   Object.assign(p.dados, { ticker, mercado: 'B3', conta: nomeDaCorretora(pegar('instituicao')) });
   const qtd = lerNumero(pegar('quantidade')), unit = lerNumero(pegar('precounitario')), valor = lerNumero(pegar('valordaoperacao'));
 
@@ -178,24 +181,46 @@ function movimentacao(p, pegar, { num, dia, parentes }) {
   ignorar(p, `“${pegar('movimentacao')}” não altera posição nem proventos.`);
 }
 
+/** Tesouro Direto: só aparece na Movimentação, com a data em que o título entrou ou saiu da conta (o dia útil seguinte ao pedido). */
+function doTesouro(p, titulo, pegar, { num, mov, credito, data }) {
+  const valor = lerNumero(pegar('valordaoperacao')), qtd = lerNumero(pegar('quantidade')), unit = lerNumero(pegar('precounitario'));
+  Object.assign(p.dados, { ticker: titulo.ticker, mercado: 'TD', conta: nomeDaCorretora(pegar('instituicao')) });
+  if (/juros/.test(mov) && credito) {
+    p.destino = 'provento'; if (!valor) p.erros.push('Falta o valor dos juros.');
+    p.avisos.push('Confira na corretora se este valor já desconta o imposto de renda.');
+    return void Object.assign(p.dados, { tipo: 'juros', dataPagamento: data, quantidade: qtd, valorUnitario: unit, valorBruto: valor, imposto: 0, status: 'recebido' });
+  }
+  const ambos = /^compra ?\/ ?venda/.test(mov), compra = credito && (ambos || /^(compra|aplicac)/.test(mov)), venda = !credito && (ambos || /^(venda|resgate|vencimento)/.test(mov));
+  if (!compra && !venda) return ignorar(p, `“${pegar('movimentacao')}” do Tesouro não altera a quantidade aqui. Se mudou, registre à mão.`);
+  p.destino = 'operacao';
+  if (venda) p.avisos.push('Confira o valor com a corretora: o extrato pode mostrar o preço antes do imposto de renda.');
+  Object.assign(p.dados, { tipo: compra ? 'compra' : 'venda', data, quantidade: num(pegar('quantidade'), 'Quantidade'), preco: unit || (valor && qtd ? valor / qtd : num(pegar('precounitario'), 'Preço')), taxas: 0 });
+}
+
 function proventosRecebidos(p, pegar, { dia }, previsto = false) {
   const evento = semAcento(pegar('tipodeevento')).toLowerCase(), ticker = doProduto(pegar('produto'));
   if (!ticker || /^total/i.test(String(pegar('produto')))) return ignorar(p, 'Linha de total.');
-  if (!TICKER.test(ticker)) return ignorar(p, 'Renda fixa e Tesouro não são acompanhados.');
+  const titulo = lerTitulo(pegar('produto'));
+  if (!titulo && !TICKER.test(ticker)) return ignorar(p, 'Renda fixa não é acompanhada.');
   p.destino = 'provento';
   const tipo = RENDAS.find(([r]) => r.test(evento))?.[1] ?? 'outro';
   const qtd = lerNumero(pegar('quantidade')), unit = lerNumero(pegar('precounitario')), valor = lerNumero(pegar('valorliquido'));
   if (!valor) p.erros.push('Falta o valor líquido.');
-  Object.assign(p.dados, { tipo, ticker, mercado: 'B3', dataPagamento: previsto && !lerData(pegar('previsaodepagamento')) ? null : dia(pegar(previsto ? 'previsaodepagamento' : 'pagamento'), 'Pagamento'), quantidade: qtd, valorUnitario: unit, status: previsto ? 'anunciado' : 'recebido', conta: nomeDaCorretora(pegar('instituicao')) });
+  Object.assign(p.dados, { tipo, ticker: titulo?.ticker ?? ticker, mercado: titulo ? 'TD' : 'B3', dataPagamento: previsto && !lerData(pegar('previsaodepagamento')) ? null : dia(pegar(previsto ? 'previsaodepagamento' : 'pagamento'), 'Pagamento'), quantidade: qtd, valorUnitario: unit, status: previsto ? 'anunciado' : 'recebido', conta: nomeDaCorretora(pegar('instituicao')) });
   if (previsto && !p.dados.dataPagamento) p.erros.push('A empresa ainda não informou a data de pagamento.');
   valores(p, qtd, unit, valor, tipo, p.dados.dataPagamento);
 }
 
-export const TIPOS_RENDA = ['dividendo', 'jcp', 'rendimento', 'amortizacao', 'aluguel', 'outro'];
+/** Código como ele é guardado em cada mercado. No Tesouro, null quando o nome não é de um título. */
+export function codigoNoMercado(mercado, texto) {
+  if (mercado === 'TD') return lerTitulo(texto)?.ticker ?? null;
+  return mercado === 'B3' ? normalizarTicker(texto) : String(texto ?? '').trim().toUpperCase();
+}
+export const TIPOS_RENDA = ['dividendo', 'jcp', 'rendimento', 'juros', 'amortizacao', 'aluguel', 'outro'];
 function modelo(p, pegar, { num, dia }) {
-  const tipo = chave(pegar('tipo')), mercado = { b3: 'B3', eua: 'EUA', outro: 'OUTRO', '': 'B3' }[chave(pegar('mercado'))];
-  const comum = { ticker: (mercado === 'B3' ? normalizarTicker : t => String(t).trim().toUpperCase())(pegar('ativo')), mercado, conta: String(pegar('conta')).trim(), moeda: String(pegar('moeda')).trim().toUpperCase() || undefined, cambio: lerNumero(pegar('cambio')) ?? undefined, nota: String(pegar('observacao')).trim() || undefined };
-  if (!mercado) p.erros.push(`Mercado “${pegar('mercado')}” inválido. Use B3, EUA ou OUTRO.`);
+  const tipo = chave(pegar('tipo')), titulo = lerTitulo(pegar('ativo')), mercado = { b3: 'B3', td: 'TD', tesouro: 'TD', tesourodireto: 'TD', eua: 'EUA', outro: 'OUTRO', '': titulo ? 'TD' : 'B3' }[chave(pegar('mercado'))];
+  const comum = { ticker: codigoNoMercado(mercado, pegar('ativo')) ?? '', mercado, conta: String(pegar('conta')).trim(), moeda: String(pegar('moeda')).trim().toUpperCase() || undefined, cambio: lerNumero(pegar('cambio')) ?? undefined, nota: String(pegar('observacao')).trim() || undefined };
+  if (!mercado) p.erros.push(`Mercado “${pegar('mercado')}” inválido. Use B3, TD, EUA ou OUTRO.`);
   if (tipo === 'compra' || tipo === 'venda') {
     p.destino = 'operacao';
     Object.assign(p.dados, comum, { tipo, data: dia(pegar('data')), quantidade: num(pegar('quantidade'), 'Quantidade'), preco: num(pegar('preco'), 'Preço', { positivo: tipo === 'venda' }), taxas: num(pegar('taxas'), 'Taxas', { obrigatorio: false }) ?? 0 });
@@ -205,12 +230,12 @@ function modelo(p, pegar, { num, dia }) {
     const q = num(pegar('quantidade'), 'Quantidade'), u = num(pegar('preco'), 'Preço'), situacao = chave(pegar('situacao')) || 'recebido';
     if (!['recebido', 'anunciado'].includes(situacao)) p.erros.push(`Situação “${pegar('situacao')}” inválida. Use recebido ou anunciado.`);
     Object.assign(p.dados, comum, { tipo, dataPagamento: dia(pegar('data')), quantidade: q, valorUnitario: u, valorBruto: q && u ? arred(q * u) : null, imposto: num(pegar('taxas'), 'Taxas', { obrigatorio: false }) ?? 0, status: situacao });
-  } else { p.destino = 'operacao'; p.erros.push(`Tipo “${pegar('tipo') || 'vazio'}” inválido. Use compra, venda, dividendo, jcp, rendimento, amortizacao ou outro.`); Object.assign(p.dados, comum); }
+  } else { p.destino = 'operacao'; p.erros.push(`Tipo “${pegar('tipo') || 'vazio'}” inválido. Use compra, venda, dividendo, jcp, rendimento, juros, amortizacao ou outro.`); Object.assign(p.dados, comum); }
 }
 
 function generico(p, _, { num, dia, celulas, mapa }) {
   const v = campo => (mapa[campo] == null ? '' : celulas[mapa[campo]] ?? '');
-  const t = chave(v('tipo'));
+  const t = chave(v('tipo')), titulo = lerTitulo(v('ativo'));
   p.destino = 'operacao';
   let quantidade = num(v('quantidade'), 'Quantidade', { positivo: false });
   let tipo = /^(c|compra|buy|b|bought|aplicacao|credito)/.test(t) ? 'compra' : /^(v|venda|sell|s|sold|resgate|debito)/.test(t) ? 'venda' : null;
@@ -218,7 +243,7 @@ function generico(p, _, { num, dia, celulas, mapa }) {
   if (!tipo) p.erros.push(`Tipo “${v('tipo') || 'vazio'}” não é compra nem venda.`);
   if (quantidade === 0) p.erros.push('Quantidade precisa ser maior que zero.');
   Object.assign(p.dados, {
-    tipo, ticker: doProduto(v('ativo')), data: dia(v('data')), quantidade: quantidade == null ? null : Math.abs(quantidade), preco: num(v('preco'), 'Preço'),
+    tipo, ticker: titulo?.ticker ?? doProduto(v('ativo')), mercado: titulo ? 'TD' : undefined, data: dia(v('data')), quantidade: quantidade == null ? null : Math.abs(quantidade), preco: num(v('preco'), 'Preço'),
     taxas: mapa.taxas == null ? 0 : Math.abs(num(v('taxas'), 'Taxas', { obrigatorio: false }) ?? 0), conta: String(v('conta')).trim(),
     moeda: String(v('moeda')).trim().toUpperCase() || undefined, cambio: mapa.cambio == null ? undefined : num(v('cambio'), 'Câmbio', { obrigatorio: false }) ?? undefined
   });

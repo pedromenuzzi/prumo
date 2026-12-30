@@ -9,3 +9,4 @@ node_modules/
 *.pdf
 *.json
 !package.json
+!dados/tesouro/*.json

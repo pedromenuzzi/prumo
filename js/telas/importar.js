@@ -3,7 +3,7 @@ import * as f from '../formato.js';
 import { estado, mapa, lista, aplicar, demo } from '../estado.js';
 import { visao } from '../visao.js';
 import { lerArquivo } from '../importar/planilha.js';
-import { identificar, propor, proporPluggy, CAMPOS, normalizarTicker, TIPOS_RENDA } from '../importar/reconhecer.js';
+import { identificar, propor, proporPluggy, CAMPOS, codigoNoMercado, TIPOS_RENDA } from '../importar/reconhecer.js';
 import { conferir, idDoAtivo } from '../importar/conferir.js';
 import { MERCADOS } from '../motor/alocacao.js';
 import { noCatalogo, novoAtivo, TIPOS_EVENTO, TIPOS_PROVENTO } from '../formularios.js';
@@ -145,7 +145,8 @@ acoes.corrigirProposta = ({ n }) => {
       const e = {}, num = (k, zero) => { if (v[k] === undefined) return undefined; const x = f.lerNumero(v[k]) ?? (zero && !v[k].trim() ? 0 : null); if (x == null || (zero ? x < 0 : x <= 0)) e[k] = 'Digite um número válido.'; return x; };
       const x = num('x'), y = num('y', op && v.tipo === 'compra'), z = num('z', true), data = f.lerData(v.data); if (!data) e.data = 'Escolha uma data.'; if (!v.ticker.trim()) e.ticker = 'Informe o código.';
       if (Object.keys(e).length) throw new ErroDeCampo(e);
-      Object.assign(d, { mercado: v.mercado, ticker: v.mercado === 'B3' ? normalizarTicker(v.ticker) : v.ticker.trim().toUpperCase(), tipo: v.tipo, conta: v.conta?.trim(), ...(pr ? { dataPagamento: data, valorBruto: x, imposto: z } : { data }), ...(op ? { quantidade: x, preco: y, taxas: z } : {}) });
+      const codigo = codigoNoMercado(v.mercado, v.ticker); if (!codigo) throw new ErroDeCampo({ ticker: 'Escreva o título com o ano, como Tesouro Selic 2031.' });
+      Object.assign(d, { mercado: v.mercado, ticker: codigo, tipo: v.tipo, conta: v.conta?.trim(), ...(pr ? { dataPagamento: data, valorBruto: x, imposto: z } : { data }), ...(op ? { quantidade: x, preco: y, taxas: z } : {}) });
       if (p.destino === 'evento') { delete d.quantidadeRecebida; delete d.de; delete d.para; delete d.percentual; Object.assign(d, y === undefined ? { tipo: 'bonificacao', percentual: x, custoUnitario: z } : { de: x, para: y }); }
       p.erros = []; p.avisos = []; if (p.situacao === 'erro') p.manual = null; rever(); acoes.redesenhar();
     }

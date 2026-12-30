@@ -8,6 +8,8 @@ import * as brapi from './fontes/brapi.js';
 import * as td from './fontes/twelvedata.js';
 import { ptax, serieDoBC } from './fontes/bcb.js';
 import { REFERENCIAS } from './motor/indices.js';
+import { precosDoAno } from './fontes/tesouro.js';
+import { anosQueFaltam } from './motor/tesouro.js';
 
 export const chaves = () => estado.meta.chaves ?? {};
 const recente = (iso, minutos) => iso && Date.now() - new Date(iso) < minutos * 60000;
@@ -25,7 +27,7 @@ async function executar({ manual = false } = {}) {
   if (!manual && recente(estado.meta.atualizacao?.em, 30)) return null;
   const falhas = [], cotacoes = {}, series = {}, meta = {};
   const falhou = (id, e) => falhas.push({ id, texto: e.message });
-  const naCarteira = posicoesAtuais().filter(e => Math.abs(e.q) > 1e-8).map(e => e.ativo), daB3 = naCarteira.filter(a => a.mercado === 'B3'), deFora = naCarteira.filter(a => a.mercado !== 'B3');
+  const naCarteira = posicoesAtuais().filter(e => Math.abs(e.q) > 1e-8).map(e => e.ativo), daB3 = naCarteira.filter(a => a.mercado === 'B3'), deFora = naCarteira.filter(a => a.mercado !== 'B3' && a.mercado !== 'TD');
   const { brapi: token, td: chaveTd } = chaves(), instante = new Date();
 
   const tarefas = [];
@@ -70,7 +72,7 @@ async function executar({ manual = false } = {}) {
     }
     if (fila.length > td.POR_MINUTO) falhou(null, new Error(`A Twelve Data permite ${td.POR_MINUTO} consultas por minuto. Toque em atualizar de novo em 1 minuto para cotar os outros ${fila.length - td.POR_MINUTO}.`));
   })());
-  tarefas.push(atualizarCambio(series, falhou), atualizarIndices(series, falhou));
+  tarefas.push(atualizarCambio(series, falhou), atualizarIndices(series, falhou), atualizarTesouro(series, meta, falhou));
   await Promise.all(tarefas);
   meta.atualizacao = { em: new Date().toISOString(), falhas };
   await gravarMercado({ series, cotacoes, meta });
@@ -109,6 +111,23 @@ async function atualizarIndices(series, falhou) {
     try { series[id] = await serieDoBC(codigo, tem ? somarDias(datas.at(-1), -antes) : precisa, hoje()); } catch (e) { falhou(id, e); }
   }));
 }
+/** Preços do Tesouro desde a primeira compra. O arquivo traz todos os títulos: o pedido só mostra os anos, não o que você tem. */
+async function atualizarTesouro(series, meta, falhou) {
+  const alvos = lista('ativo').filter(a => a.mercado === 'TD').map(a => ({ a, de: primeiraData(a.id) })).filter(x => x.de); if (!alvos.length) return;
+  const anos = new Set(alvos.flatMap(({ a, de }) => anosQueFaltam(somarDias(de, -10), Object.keys(estado.series.get(a.id)?.pontos ?? {}), hoje())));
+  try {
+    const arquivos = (await Promise.all([...anos].sort().map(precosDoAno))).filter(Boolean);
+    for (const { a } of alvos) for (const j of arquivos) j.titulos[a.ticker]?.forEach((v, i) => { if (v > 0) (series[a.id] ??= {})[j.datas[i]] = [v, 'tesouro', 0]; });
+    if (arquivos.length) meta.tesouro = titulosDe(arquivos.at(-1));
+    for (const { a } of alvos) if (!series[a.id] && !estado.series.get(a.id)) falhou(a.id, new Error(`${a.nome} não está na lista de preços do Tesouro. Confira o nome e o ano.`));
+  } catch (e) { falhou(alvos[0].a.id, e); }
+}
+/** Títulos com preço no último dia publicado: é o que dá para comprar ou resgatar hoje. */
+const titulosDe = j => ({ em: j.datas.at(-1), titulos: Object.keys(j.titulos).filter(t => j.titulos[t].at(-1) > 0) });
+export async function listaDoTesouro() {
+  if (!recente(estado.meta.tesouro?.em, 10 * 1440) && !demo()) { const ano = +hoje().slice(0, 4), j = await precosDoAno(ano) ?? await precosDoAno(ano - 1); if (j) await gravarMercado({ meta: { tesouro: titulosDe(j) } }); }
+  return estado.meta.tesouro?.titulos ?? [];
+}
 /** PTAX de uma data específica, para preencher o formulário. */
 export async function cambioDoDia(moeda, data) {
   const achar = () => new Precos({ series: estado.series, cotacoes: new Map() }).cambio(moeda, data);
@@ -119,7 +138,7 @@ export async function cambioDoDia(moeda, data) {
 /** Histórico de fechamentos para os ativos que já estiveram na carteira. */
 export async function buscarHistorico(progresso = () => {}) {
   const { brapi: token, td: chaveTd } = chaves(), falhas = [], feitos = []; let naTd = 0;
-  const alvos = posicoesAtuais().map(e => e.ativo);
+  const alvos = posicoesAtuais().map(e => e.ativo).filter(a => a.mercado !== 'TD'); // o Tesouro já vem completo em cada atualização
   for (const [i, a] of alvos.entries()) {
     progresso(i, alvos.length, a.ticker);
     const de = somarDias(primeiraData(a.id) ?? hoje(), -7);

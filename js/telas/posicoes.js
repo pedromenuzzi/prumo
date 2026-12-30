@@ -31,7 +31,7 @@ export function montar() {
 /** Variação do preço na moeda do ativo, ou o quanto ela vale em dinheiro. */
 const variacaoDe = p => pilula(p.difPMPct ?? null, em === 'valor' && p.ganho != null ? { texto: f.moeda(p.ganho, p.ativo.moeda, { sinal: true }) } : {});
 const retornoDe = p => pilula(p.retornoPct ?? null, { cheia: true, texto: em === 'valor' && p.retornoBRL != null ? f.moeda(p.retornoBRL, 'BRL', { sinal: true }) : undefined });
-const marca = p => html`<span class="marca-ativo" style="--cor:${corDe('ativo', p.ativo.ticker)}" aria-hidden="true">${p.ativo.ticker.slice(0, 2)}</span>`;
+const marca = p => html`<span class="marca-ativo" style="--cor:${corDe('ativo', p.ativo.ticker)}" aria-hidden="true">${p.ativo.mercado === 'TD' ? 'TD' : p.ativo.ticker.slice(0, 2)}</span>`;
 
 function grupo(g, l, v) {
   const c = l.filter(p => p.ganhoBRL != null), s = k => c.reduce((t, p) => t + (p[k] ?? 0), 0), custo = s('custoBRL'), ganho = s('ganhoBRL'), ret = s('retornoBRL'), aberto = !fechados.has(g), reais = x => f.moeda(x, 'BRL', { sinal: true });

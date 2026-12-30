@@ -20,7 +20,7 @@ export async function coletar(pedir, itens) {
   for (const item of itens) {
     const { connector } = await pedir(`/items/${encodeURIComponent(item)}`);
     for (const inv of await paginas(`/investments?itemId=${encodeURIComponent(item)}&pageSize=500`)) {
-      if (!['EQUITY', 'ETF'].includes(inv.type)) continue; // renda fixa, fundos e Tesouro não entram no Prumo
+      if (!['EQUITY', 'ETF'].includes(inv.type)) continue; // renda fixa e fundos não entram no Prumo; o Tesouro, por enquanto, só pelo extrato da B3
       const ts = await paginas(`/investments/${encodeURIComponent(inv.id)}/transactions?pageSize=500`);
       if (!ts.length) semDetalhe.push(inv.code || inv.name);
       for (const t of ts) transacoes.push({

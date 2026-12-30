@@ -39,7 +39,7 @@ Para conhecer o app antes, use **Ver demonstração**. Os ativos e preços são 
 | Arquivo | Formato | O que entra |
 |---|---|---|
 | B3 · Negociação | .xlsx, .csv | compras e vendas |
-| B3 · Movimentação | .xlsx, .csv | proventos, aluguel recebido, desdobramentos, grupamentos, bonificações, trocas de código e direitos vendidos |
+| B3 · Movimentação | .xlsx, .csv | Tesouro Direto, proventos, aluguel recebido, desdobramentos, grupamentos, bonificações, trocas de código e direitos vendidos |
 | B3 · Proventos recebidos ou a receber | .xlsx, .csv | proventos |
 | Modelo do Prumo | .csv | compras, vendas e proventos, inclusive do exterior |
 | Planilha própria | .xlsx, .csv | compras e vendas; você indica as colunas |
@@ -60,11 +60,14 @@ Lançamentos que já existem aparecem como "possível duplicidade" e ficam desma
 | Proventos anunciados dos demais | brapi.dev, plano pago | opcional | códigos dos seus ativos |
 | CDI e IPCA | [Banco Central](https://api.bcb.gov.br) | não | data da sua primeira operação |
 | Ibovespa, small caps, dividendos e S&P 500 | preço dos ETFs BOVA11, SMAL11, DIVO11 e IVVB11 | não | nada |
+| Tesouro Direto | lista oficial do [Tesouro Nacional](https://www.tesourotransparente.gov.br/ckan/dataset/taxas-dos-titulos-ofertados-pelo-tesouro-direto), copiada para este repositório | não | só os anos consultados |
 | Ativos dos Estados Unidos | [Twelve Data](https://twelvedata.com), plano gratuito | chave gratuita | códigos dos seus ativos |
 | Câmbio | PTAX de venda do [Banco Central](https://olinda.bcb.gov.br) | não | datas consultadas |
 | Fechamentos antigos da B3 | arquivo COTAHIST, aberto por você | não | nada |
 
 Cada cotação mostra data e fonte. Quando falta preço, o Prumo diz que não há cotação e deixa o ativo fora do patrimônio. Ele nunca estima um preço.
+
+O Tesouro aparece pelo preço de resgate, bruto: imposto de renda e taxa de custódia não são descontados. O preço de um dia sai na manhã do dia útil seguinte.
 
 ETFs de renda fixa não vêm no COTAHIST. A rentabilidade é calculada sem eles, e o Prumo escreve isso ao lado do número. No gráfico de patrimônio, entram pelo custo.
 
@@ -105,7 +108,8 @@ A chave vence a cada 180 dias. Para apagá-la deste Mac, use `node ferramentas/p
 
 ## Limitações
 
-- Não acompanha renda fixa, Tesouro Direto, fundos comuns nem opções.
+- Não acompanha CDB, LCI, LCA, debêntures, fundos comuns nem opções.
+- No Tesouro Direto, só as compras foram conferidas com um extrato real. Resgates e juros semestrais foram feitos sem um exemplo da B3.
 - Não calcula imposto a pagar.
 - A lista pública da brapi traz o último preço, mas não a hora do negócio.
 - Sem o fechamento dos dias de compra e venda, a rentabilidade ponderada pelo tempo fica indisponível. A ponderada pelo dinheiro continua funcionando.
@@ -118,6 +122,8 @@ A chave vence a cada 180 dias. Para apagá-la deste Mac, use `node ferramentas/p
 ## Publicar
 
 O app é formado só por arquivos estáticos e está no GitHub Pages, a partir da branch `main`. O código não contém nenhum dado da carteira, e o `.gitignore` impede que planilhas e backups sejam publicados.
+
+Uma rotina do GitHub (`.github/workflows/tesouro.yml`) atualiza `dados/tesouro` nos dias úteis, com os preços de todos os títulos do Tesouro. Ela não usa nenhum dado seu. Para desligar, abra a aba **Actions › Preços do Tesouro** e escolha **Disable workflow**.
 
 Depois de mudar qualquer arquivo, gere uma nova versão antes de publicar. Sem isso, os aparelhos continuam com a antiga:
 

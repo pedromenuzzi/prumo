@@ -34,11 +34,16 @@ export function emSaoPaulo(instante) {
   return { data: `${p.year}-${p.month}-${p.day}`, hora: `${p.hour}:${p.minute}` };
 }
 
+/** Último dia útil antes desta data. */
+export function diaUtilAntes(data, feriados = []) {
+  let d = somarDias(data, -1);
+  while (diaDaSemana(d) % 6 === 0 || feriados.includes(d)) d = somarDias(d, -1);
+  return d;
+}
+
 /** Pregão a que pertence um preço consultado neste instante. `feriados` são datas sem pregão. */
 export function pregao(instante, feriados = [], { abre = '10:00', fecha = '18:30' } = {}) {
   const { data, hora } = emSaoPaulo(instante), util = d => diaDaSemana(d) % 6 !== 0 && !feriados.includes(d);
   if (util(data) && hora >= abre) return { data, encerrado: hora >= fecha };
-  let d = somarDias(data, -1);
-  while (!util(d)) d = somarDias(d, -1);
-  return { data: d, encerrado: true };
+  return { data: diaUtilAntes(data, feriados), encerrado: true };
 }

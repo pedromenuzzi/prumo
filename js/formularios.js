@@ -5,23 +5,25 @@ import * as f from './formato.js';
 import { visao, contas } from './visao.js';
 import { calcular, situacaoEm } from './motor/posicoes.js';
 import { CLASSES, MERCADOS } from './motor/alocacao.js';
-import { normalizarTicker } from './importar/reconhecer.js';
+import { codigoNoMercado } from './importar/reconhecer.js';
+import { ativoDoTesouro, lerTitulo } from './motor/tesouro.js';
 import { buscarAtivos } from './fontes/twelvedata.js';
 import { MOEDAS } from './fontes/bcb.js';
 import { resolver } from './fontes/brapi.js';
-import { cambioDoDia, aliquotaJcp, atualizar } from './atualizar.js';
+import { cambioDoDia, aliquotaJcp, atualizar, listaDoTesouro } from './atualizar.js';
 
-export const TIPOS_PROVENTO = { dividendo: 'Dividendo', jcp: 'JCP', rendimento: 'Rendimento de fundo', amortizacao: 'Amortização', aluguel: 'Aluguel de ações', outro: 'Outro' };
+export const TIPOS_PROVENTO = { dividendo: 'Dividendo', jcp: 'JCP', rendimento: 'Rendimento de fundo', juros: 'Juros do Tesouro', amortizacao: 'Amortização', aluguel: 'Aluguel de ações', outro: 'Outro' };
 export const TIPOS_EVENTO = { desdobramento: 'Desdobramento', grupamento: 'Grupamento', bonificacao: 'Bonificação', troca: 'Troca de código ou incorporação', descoberto: 'Venda a descoberto' };
 export const TIPOS_CAIXA = { saldo: 'Saldo informado', aporte: 'Aporte', retirada: 'Retirada', rendimento: 'Rendimento do caixa', tarifa: 'Tarifa', cambio: 'Conversão de moeda' };
 
 const pt = v => (v == null || !Number.isFinite(v) ? '' : String(+v.toPrecision(15)).replace('.', ','));
 const catalogo = () => (demo() ? [] : estado.meta.catalogo?.itens ?? []);
-export const noCatalogo = (mercado, ticker) => (mercado !== 'B3' || !catalogo().length ? undefined : catalogo().find(x => x.ticker === ticker) ?? null);
+export const noCatalogo = (mercado, ticker) => mercado === 'TD' ? (estado.meta.tesouro ? (estado.meta.tesouro.titulos.includes(ticker) ? { ticker } : null) : undefined) : (mercado !== 'B3' || !catalogo().length ? undefined : catalogo().find(x => x.ticker === ticker) ?? null);
 
 const doCat = x => ({ id: `B3:${x.ticker}`, ticker: x.ticker, nome: x.nome, mercado: 'B3', classe: x.classe, moeda: 'BRL', setor: x.setor ?? undefined, pais: x.pais ?? undefined, isin: x.isin ?? undefined });
 /** Cadastro de um ativo novo: dados do catálogo ou, sem ele, um palpite marcado para completar depois. */
 export function novoAtivo(mercado, ticker, moeda) {
+  if (mercado === 'TD') return ativoDoTesouro(lerTitulo(ticker));
   const c = noCatalogo(mercado, ticker);
   if (c) return doCat(c);
   const classe = mercado !== 'B3' ? 'acao_ext' : /11$/.test(ticker) ? 'fii' : /^[A-Z][A-Z0-9]{3}3[1-59]$/.test(ticker) ? 'bdr' : 'acao';
@@ -67,7 +69,7 @@ function ligarSeletor(form, inicial, aoMudar = () => {}) {
   const mostrar = async () => {
     if (!escolhido) { info.replaceChildren(); return; }
     const novo = !mapa('ativo').has(escolhido.id);
-    const alerta = novo && escolhido.desconhecido ? html`<p>${escolhido.ticker} não está na lista atual de ativos da B3. Confira se digitou certo. Se ele mudou de código ou saiu da bolsa, dá para cadastrar assim mesmo.</p>` : '';
+    const alerta = novo && escolhido.desconhecido ? escolhido.mercado === 'TD' ? html`<p>${escolhido.nome} não está entre os títulos com preço hoje. Se já venceu, pode cadastrar assim mesmo.</p>` : html`<p>${escolhido.ticker} não está na lista atual de ativos da B3. Confira se digitou certo. Se ele mudou de código ou saiu da bolsa, dá para cadastrar assim mesmo.</p>` : '';
     info.innerHTML = novo ? html`${alerta ? nota(alerta, 'alerta') : ''}<div class="resumo"><b>${escolhido.ticker}</b> será cadastrado: ${escolhido.nome || 'sem nome'}<div class="par" style="margin-top:10px">${campo('Classe', 'novo_classe', { valor: escolhido.classe, opcoes: Object.entries(CLASSES) })}${campo('Moeda', 'novo_moeda', { valor: escolhido.moeda, opcoes: Object.entries(MOEDAS).map(([k, v]) => [k, `${k} · ${v}`]) })}</div></div>` : html`<p class="mini suave">${escolhido.nome} · ${CLASSES[escolhido.classe]}</p>`;
     form.elements.novo_moeda?.addEventListener('change', e => { escolhido.moeda = e.target.value; aoMudar(escolhido); });
     form.elements.novo_classe?.addEventListener('change', e => { escolhido.classe = e.target.value; });
@@ -84,6 +86,9 @@ function ligarSeletor(form, inicial, aoMudar = () => {}) {
     if (m === 'B3') {
       const nomes = catalogo().filter(x => !mapa('ativo').has(`B3:${x.ticker}`) && (x.ticker.startsWith(q) || (q.length > 2 && f.semAcento(x.nome).toUpperCase().includes(q)))).sort((a, b) => b.ticker.startsWith(q) - a.ticker.startsWith(q) || a.ticker.localeCompare(b.ticker));
       listar([...meus, ...nomes.slice(0, 12).map(doCat)].slice(0, 12));
+    } else if (m === 'TD') {
+      const antes = entrada.value, mostrarTitulos = ts => listar(ts.map(lerTitulo).filter(t => f.semAcento(t.nome).toUpperCase().includes(q)).slice(0, 14).map(ativoDoTesouro));
+      listaDoTesouro().then(ts => { if (entrada.value === antes && document.activeElement === entrada) mostrarTitulos(ts); }).catch(() => {});
     } else {
       listar(meus); clearTimeout(temporizador);
       if (q.length > 1 && !demo()) temporizador = setTimeout(async () => {
@@ -94,7 +99,7 @@ function ligarSeletor(form, inicial, aoMudar = () => {}) {
     }
   };
   const resolverTexto = () => {
-    const m = mercado.value, t = m === 'B3' ? normalizarTicker(entrada.value) : entrada.value.trim().toUpperCase();
+    const m = mercado.value, t = codigoNoMercado(m, entrada.value);
     if (!t) { escolhido = null; return; }
     if (escolhido?.ticker === t && escolhido.mercado === m) return;
     escolhido = mapa('ativo').get(`${m}:${t}`) ?? { ...novoAtivo(m, t), desconhecido: noCatalogo(m, t) === null };
@@ -116,9 +121,9 @@ function ligarSeletor(form, inicial, aoMudar = () => {}) {
     atual: () => { resolverTexto(); return escolhido; },
     exigir(erros) {
       resolverTexto();
-      if (!escolhido) { erros.ativo = 'Informe o código do ativo.'; return null; }
+      if (!escolhido) { erros.ativo = mercado.value === 'TD' ? 'Escolha um título da lista, como Tesouro Selic 2031.' : 'Informe o código do ativo.'; return null; }
       if (escolhido.mercado === 'B3' && !/^[A-Z][A-Z0-9]{3}\d{1,2}$/.test(escolhido.ticker)) { erros.ativo = 'Código fora do padrão da B3, como PETR4 ou HGLG11.'; return null; }
-      if (!/^[A-Z0-9.\-/]{1,12}$/.test(escolhido.ticker)) { erros.ativo = 'Código inválido.'; return null; }
+      if (escolhido.mercado !== 'TD' && !/^[A-Z0-9.\-/]{1,12}$/.test(escolhido.ticker)) { erros.ativo = 'Código inválido.'; return null; }
       const { desconhecido, bolsa, tipo, ...a } = escolhido; return a;
     }
   };

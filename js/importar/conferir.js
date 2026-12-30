@@ -39,7 +39,7 @@ export function conferir(propostas, { ativos, operacoes, eventos, proventos, con
     if (d.ticker && !d.mercado) p.falhas.push(`“${d.ticker}” não parece um código da B3. Escolha o mercado.`);
     if (p.ativoId && !ativos.has(p.ativoId)) {
       const c = conhecido(d.mercado, d.ticker);
-      if (c === null) p.checagens.push(`${d.ticker} não está na lista de ativos em negociação. Pode ter mudado de código ou saído da bolsa.`);
+      if (c === null) p.checagens.push(d.mercado === 'TD' ? `${d.ticker} não está entre os títulos com preço hoje. Se já venceu, é normal; se não, confira o nome e o ano.` : `${d.ticker} não está na lista de ativos em negociação. Pode ter mudado de código ou saído da bolsa.`);
     }
     if (p.fixa && p.derivada) p.checagens.push(p.fixa);
     if (p.erros.length || p.falhas.length || !p.ativoId) continue;

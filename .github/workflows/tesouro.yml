@@ -1,0 +1,30 @@
+# Copia a lista oficial de preços do Tesouro Direto para dados/tesouro, para o app ler.
+# Não usa nenhum dado de carteira. Para desligar: aba Actions › Preços do Tesouro › Disable workflow.
+name: Preços do Tesouro
+on:
+  schedule:
+    - cron: '17 11 * * 1-5' # 8h17 em Brasília; o Tesouro publica por volta das 7h30
+    - cron: '17 16 * * 1-5' # segunda chance, às 13h17
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+concurrency: tesouro
+jobs:
+  precos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: node ferramentas/tesouro.mjs
+      - name: Publicar se houver preço novo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git add dados/tesouro
+          if git diff --cached --quiet; then echo "Nada novo."; exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -q -m "Preços do Tesouro de $(TZ=America/Sao_Paulo date +%d/%m/%Y)"
+          git pull -q --rebase && git push -q
+          gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds" --silent # o envio de uma rotina não republica o site sozinho

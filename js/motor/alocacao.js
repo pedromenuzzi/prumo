@@ -1,10 +1,10 @@
 export const CLASSES = {
-  acao: 'Ações', unit: 'Units', fii: 'FIIs', etf: 'ETFs', bdr: 'BDRs', fiagro: 'Fiagros', fiinfra: 'FI-Infra',
+  acao: 'Ações', unit: 'Units', fii: 'FIIs', etf: 'ETFs', tesouro: 'Tesouro Direto', bdr: 'BDRs', fiagro: 'Fiagros', fiinfra: 'FI-Infra',
   acao_ext: 'Ações no exterior', etf_ext: 'ETFs no exterior', reit: 'REITs', outro: 'Outros'
 };
 /** Units são pacotes de ações: nas telas e nos filtros, contam como ações. */
 export const grupoDe = classe => (classe === 'unit' ? 'acao' : classe);
-export const MERCADOS = { B3: 'Brasil (B3)', EUA: 'Estados Unidos', OUTRO: 'Outro mercado' };
+export const MERCADOS = { B3: 'Brasil (B3)', TD: 'Tesouro Direto', EUA: 'Estados Unidos', OUTRO: 'Outro mercado' };
 export const SEM_DADO = 'Não informado';
 
 const DIMENSOES = {

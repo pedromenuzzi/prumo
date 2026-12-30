@@ -1,9 +1,10 @@
 // Junta estado e motor em uma visão pronta para as telas. O resultado é reaproveitado até algo mudar.
 import { estado, mapa, lista, preferencias, demo } from './estado.js';
-import { hoje, pregao, diasEntre, diaDaSemana, fimDoAnoAnterior, fimDoMes, fimDoMesAnterior, meses, somarDias, somarMeses } from './datas.js';
+import { hoje, pregao, emSaoPaulo, diaUtilAntes, diasEntre, diaDaSemana, fimDoAnoAnterior, fimDoMes, fimDoMesAnterior, meses, somarDias, somarMeses } from './datas.js';
 import { calcular } from './motor/posicoes.js';
 import { distribuir, grupoDe } from './motor/alocacao.js';
 import { Precos } from './motor/precos.js';
+import { data as dataBR } from './formato.js';
 import { lancamentosDeCaixa, saldoPorMoeda, saldosInformados } from './motor/caixa.js';
 import { perimetroDeTitulos, perimetroComCaixa, periodo, semOsQueFaltam, acumulada } from './motor/rentabilidade.js';
 
@@ -70,6 +71,10 @@ const fin = v => (Number.isFinite(v) ? v : null);
 export function frescor(cot, ativo, dia, agora = new Date()) {
   if (!cot) return { nivel: 'sem', texto: 'Sem cotação' };
   if (demo()) return { nivel: 'ok', texto: 'Cotação fictícia' };
+  if (ativo.mercado === 'TD') { // o preço de um dia sai na manhã do dia útil seguinte
+    const fer = estado.meta.feriados ?? [], n = diasEntre(cot.referencia, diaUtilAntes(diaUtilAntes(emSaoPaulo(agora).data, fer), fer));
+    return n > 0 ? { nivel: 'atrasada', texto: `Atrasada: último preço do Tesouro é de ${dataBR(cot.referencia)}` } : { nivel: 'ok', texto: 'Último preço publicado pelo Tesouro' };
+  }
   const esperado = pregao(agora, ativo.mercado === 'B3' ? estado.meta.feriados ?? [] : []).data;
   const folga = ativo.mercado === 'B3' ? 0 : 1; // feriados do exterior não são conhecidos aqui
   const n = diasEntre(cot.referencia, esperado);
