@@ -1,0 +1,132 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { ATIVOS, compra, venda, evento, provento, serie, montar, perto } from './apoio.js';
+import { perimetroDeTitulos, perimetroComCaixa, periodo, ponderadaPeloDinheiro, ultimaSessao, decompor } from '../js/motor/rentabilidade.js';
+import { lancamentosDeCaixa, saldoPorMoeda, saldosInformados } from '../js/motor/caixa.js';
+
+const A = 'B3:AAAA3', B = 'B3:BBBB4', U = 'EUA:USUS';
+const per = (m, hoje) => perimetroDeTitulos(m.estados, m.precos, hoje);
+
+test('sem fluxos no meio, TWR = MWR = retorno simples', () => {
+  const m = montar({ operacoes: [compra(A, '2025-01-01', 100, 10)], series: { [A]: serie({ '2025-01-01': 10, '2025-12-31': 12 }) } });
+  const p = periodo(per(m, '2025-12-31'), null, '2025-12-31', '2025-12-31');
+  perto(assert, p.twr.valor, 0.2); perto(assert, p.mwr.valor, 0.2, 1e-9); perto(assert, p.resultado, 200);
+});
+
+test('aporte grande antes de uma queda: patrimônio cresce, mas a rentabilidade é negativa', () => {
+  // +10% em janeiro com R$ 1.000; aporte de R$ 10.000 e queda de 10%.
+  const m = montar({
+    operacoes: [compra(A, '2025-01-01', 100, 10), compra(A, '2025-02-01', 1000, 11)],
+    series: { [A]: serie({ '2025-01-01': 10, '2025-01-31': 11, '2025-02-01': 11, '2025-02-28': 9.9 }) }
+  });
+  const p = periodo(per(m, '2025-02-28'), null, '2025-02-28', '2025-02-28');
+  perto(assert, p.twr.valor, 1.1 * 0.9 - 1);           // −1%: não depende do tamanho do aporte
+  assert.ok(p.mwr.valor < -0.09);                       // o dinheiro, em média, perdeu bem mais
+  perto(assert, p.resultado, 1100 * 9.9 - 12000);
+  assert.ok(p.valorFinal > 1000);                       // comparar patrimônio final e inicial daria um "ganho" falso
+});
+
+test('provento recebido soma à rentabilidade', () => {
+  const m = montar({
+    operacoes: [compra(A, '2025-01-01', 100, 10)], proventos: [provento('dividendo', A, '2025-01-20', 100)],
+    series: { [A]: serie({ '2025-01-01': 10, '2025-01-20': 9, '2025-01-31': 9 }) }
+  });
+  const p = periodo(per(m, '2025-01-31'), null, '2025-01-31', '2025-01-31');
+  perto(assert, p.twr.valor, 0); perto(assert, p.resultado, 0); perto(assert, p.mwr.valor, 0, 1e-9);
+});
+
+test('trocar um ativo por outro no mesmo dia não distorce o TWR', () => {
+  const m = montar({
+    operacoes: [compra(A, '2025-01-01', 10, 10), venda(A, '2025-01-10', 10, 11), compra(B, '2025-01-10', 1, 110)],
+    series: { [A]: serie({ '2025-01-01': 10, '2025-01-09': 10, '2025-01-10': 11 }), [B]: serie({ '2025-01-10': 110, '2025-01-15': 121 }) }
+  });
+  const p = periodo(per(m, '2025-01-15'), null, '2025-01-15', '2025-01-15');
+  perto(assert, p.twr.valor, 1.1 * 1.1 - 1);
+});
+
+test('compra feita hoje e taxas aparecem como perda', () => {
+  const m = montar({ operacoes: [compra(A, '2025-01-10', 100, 10, { taxas: 10 })], cotacoes: { [A]: { preco: 10, data: '2025-01-10', consultadoEm: '2025-01-10T20:00:00Z', anterior: 9.9, fonte: 'brapi' } } });
+  const p = periodo(per(m, '2025-01-10'), null, '2025-01-10', '2025-01-10');
+  perto(assert, p.mwr.valor, 1000 / 1010 - 1, 1e-9); perto(assert, p.twr.valor, 1000 / 1010 - 1);
+});
+
+test('falta de fechamento no meio: TWR indisponível diz o que falta; MWR continua', () => {
+  const m = montar({ operacoes: [compra(A, '2025-01-01', 100, 10), compra(A, '2025-06-02', 100, 14)], series: { [A]: serie({ '2025-12-31': 15 }) } });
+  const p = periodo(per(m, '2025-12-31'), null, '2025-12-31', '2025-12-31');
+  assert.equal(p.twr.valor, null); assert.deepEqual(p.twr.faltando, [{ id: A, data: '2025-06-01' }]);
+  assert.ok(p.mwr.valor > 0);
+});
+
+test('ativo sem cotação nenhuma: nada é calculado como se valesse zero', () => {
+  const m = montar({ operacoes: [compra(A, '2025-01-01', 100, 10)] });
+  const p = periodo(per(m, '2025-12-31'), null, '2025-12-31', '2025-12-31');
+  assert.equal(p.mwr.valor, null); assert.equal(p.resultado, null); assert.equal(p.valorFinal, null);
+});
+
+test('período no meio da história usa o valor de abertura', () => {
+  const m = montar({ operacoes: [compra(A, '2025-01-01', 100, 10), compra(A, '2025-03-10', 100, 12)], series: { [A]: serie({ '2025-01-01': 10, '2025-02-28': 11, '2025-03-09': 12, '2025-03-10': 12, '2025-03-31': 13.2 }) } });
+  const p = periodo(per(m, '2025-03-31'), '2025-02-28', '2025-03-31', '2025-03-31');
+  perto(assert, p.valorInicial, 1100); perto(assert, p.twr.valor, 13.2 / 11 - 1); perto(assert, p.resultado, 2640 - 1100 - 1200);
+});
+
+test('desdobramento não cria ganho falso, com preço bruto ou já ajustado', () => {
+  const base = { operacoes: [compra(A, '2025-01-02', 100, 40)], eventos: [evento('desdobramento', A, '2025-02-03', { de: 1, para: 4 })] };
+  const bruto = montar({ ...base, series: { [A]: serie({ '2025-01-02': 40, '2025-01-31': 44, '2025-02-28': 11 }) } });
+  const ajustado = montar({ ...base, series: { [A]: { pontos: { '2025-01-02': [10, 'brapi', 1, '2025-03-01'], '2025-01-31': [11, 'brapi', 1, '2025-03-01'], '2025-02-28': [11, 'brapi', 1, '2025-03-01'] } } } });
+  for (const m of [bruto, ajustado]) {
+    perto(assert, m.precos.em(A, '2025-01-31').valor, 44);
+    perto(assert, m.precos.em(A, '2025-02-28').valor, 11);
+    perto(assert, periodo(per(m, '2025-02-28'), null, '2025-02-28', '2025-02-28').twr.valor, 0.1);
+    perto(assert, m.precos.em(A, '2025-02-03', 10).valor, 11); // sexta antes do evento, consultada depois dele
+  }
+});
+
+test('variação cambial entra no retorno em reais', () => {
+  const m = montar({ operacoes: [compra(U, '2025-01-02', 10, 100)], series: { [U]: serie({ '2025-01-02': 100, '2025-12-31': 100 }, 'td'), 'FX:USD': serie({ '2025-01-02': 5, '2025-12-31': 6 }, 'bcb') } });
+  perto(assert, periodo(per(m, '2025-12-31'), null, '2025-12-31', '2025-12-31').twr.valor, 0.2);
+});
+
+test('decomposição fecha com o resultado total', () => {
+  const m = montar({
+    operacoes: [compra(A, '2025-01-02', 100, 10, { taxas: 2 }), venda(A, '2025-03-03', 40, 13, { taxas: 1 }), compra(U, '2025-01-02', 10, 100, { cambio: 5 })],
+    proventos: [provento('jcp', A, '2025-02-10', 50, { imposto: 7.5 }), provento('amortizacao', U, '2025-02-11', 20, { cambio: 5.5 })],
+    eventos: [evento('bonificacao', A, '2025-04-01', { percentual: 10, custoUnitario: 5 })],
+    series: { [A]: serie({ '2025-06-30': 12 }), [U]: serie({ '2025-06-30': 110 }, 'td'), 'FX:USD': serie({ '2025-06-30': 5.8 }, 'bcb') }
+  });
+  const p = periodo(per(m, '2025-06-30'), null, '2025-06-30', '2025-06-30'), d = decompor(m.estados, p);
+  const naoRealizado = 66 * 12 - m.calc.get(A).custoBRL + 10 * 110 * 5.8 - m.calc.get(U).custoBRL;
+  perto(assert, d.naoRealizado, naoRealizado, 1e-6);
+  perto(assert, d.proventos, 42.5); perto(assert, d.bonificacoes, 30);
+  perto(assert, d.naoRealizado + d.realizado + d.proventos + d.bonificacoes, p.resultado, 1e-6);
+});
+
+test('última sessão usa o fechamento anterior da fonte e desconta compras do dia', () => {
+  const q = (preco, anterior) => ({ preco, anterior, data: '2025-01-10', consultadoEm: '2025-01-10T21:00:00Z', fonte: 'brapi' });
+  const m = montar({ operacoes: [compra(A, '2025-01-02', 100, 10), compra(A, '2025-01-10', 100, 11)], cotacoes: { [A]: q(11, 10) } });
+  const s = ultimaSessao(m.estados, m.precos, '2025-01-10');
+  perto(assert, s.resultado, 100); perto(assert, s.valor, 2200 / 2100 - 1); assert.equal(s.sessao, '2025-01-10');
+});
+
+test('caixa controlado: comprar com dinheiro em caixa não é aporte', () => {
+  const movimentos = [{ tipo: 'aporte', data: '2025-01-01', valor: 2000, moeda: 'BRL' }];
+  const m = montar({ operacoes: [compra(A, '2025-01-01', 100, 10)], proventos: [provento('dividendo', A, '2025-01-20', 100)], series: { [A]: serie({ '2025-01-01': 10, '2025-01-31': 11 }) } });
+  const l = lancamentosDeCaixa({ movimentos, operacoes: [compra(A, '2025-01-01', 100, 10)], proventos: [provento('dividendo', A, '2025-01-20', 100)], ativos: ATIVOS });
+  perto(assert, saldoPorMoeda(l, '2025-01-31').BRL, 1100);
+  const p = periodo(perimetroComCaixa(m.estados, m.precos, '2025-01-31', l), null, '2025-01-31', '2025-01-31');
+  perto(assert, p.valorFinal, 2200); perto(assert, p.twr.valor, 0.1); assert.equal(p.entradas, 2000);
+});
+
+test('saldo informado: vale o mais recente de cada conta', () => {
+  const s = saldosInformados([
+    { tipo: 'saldo', data: '2025-01-01', conta: 'Inter', moeda: 'BRL', valor: 10 }, { tipo: 'saldo', data: '2025-02-01', conta: 'Inter', moeda: 'BRL', valor: 30 },
+    { tipo: 'saldo', data: '2025-01-15', conta: 'Outra', moeda: 'USD', valor: 5 }, { tipo: 'saldo', data: '2025-09-01', conta: 'Inter', moeda: 'BRL', valor: 99 }
+  ], '2025-06-30');
+  assert.deepEqual(s.map(x => x.valor).sort((a, b) => a - b), [5, 30]);
+});
+
+test('TIR confere com cálculo independente', () => {
+  // 100 no começo e 100 no início do 51º de 100 dias (restam 50), valor final 220: 100x + 100·raiz(x) = 220
+  const x = ((-100 + Math.sqrt(100 ** 2 + 4 * 100 * 220)) / 200) ** 2;
+  perto(assert, ponderadaPeloDinheiro(100, 220, [{ data: '2025-02-21', valor: 100 }], '2025-01-01', '2025-04-11'), x - 1, 1e-9);
+  perto(assert, ponderadaPeloDinheiro(100, 0, [], '2025-01-01', '2025-04-11'), -1, 1e-6);
+});

@@ -1,0 +1,58 @@
+// Sincronização opcional entre aparelhos por um repositório PRIVADO do GitHub que é seu.
+// O arquivo sobe cifrado: nem o GitHub consegue ler a carteira. O token fica só neste aparelho.
+import { cifrar, decifrar } from './cripto.js';
+
+const ARQUIVO = 'carteira.prumo.json', API = 'https://api.github.com';
+const utf8B64 = t => btoa(unescape(encodeURIComponent(t)));
+
+export class ErroSincronia extends Error {}
+async function pedir(cfg, caminho, opcoes = {}) {
+  let r;
+  try {
+    r = await (cfg.buscar ?? fetch)(`${API}/repos/${cfg.repo}${caminho}`, { ...opcoes, cache: 'no-store', headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${cfg.token}`, 'X-GitHub-Api-Version': '2022-11-28', ...opcoes.headers } });
+  } catch { throw new ErroSincronia('Sem conexão com o GitHub. Seus dados continuam salvos neste aparelho.'); }
+  if (r.status === 401) throw new ErroSincronia('O GitHub recusou o token. Ele pode ter vencido: gere outro e atualize aqui.');
+  if (r.status === 403) throw new ErroSincronia('O token não tem permissão de leitura e escrita (Contents) nesse repositório.');
+  return r;
+}
+export async function testar(cfg) {
+  if (!/^[\w.-]+\/[\w.-]+$/.test(cfg.repo ?? '')) throw new ErroSincronia('Informe o repositório no formato usuario/nome.');
+  const r = await pedir(cfg, '');
+  if (r.status === 404) throw new ErroSincronia('Repositório não encontrado com esse token.');
+  if (!r.ok) throw new ErroSincronia(`O GitHub respondeu com erro ${r.status}.`);
+  if (!(await r.json()).private) throw new ErroSincronia('Esse repositório é público. Use um repositório privado.');
+}
+async function baixar(cfg) {
+  const r = await pedir(cfg, `/contents/${ARQUIVO}`);
+  if (r.status === 404) return { sha: null, pacote: null };
+  if (!r.ok) throw new ErroSincronia(`O GitHub respondeu com erro ${r.status}.`);
+  const j = await r.json();
+  let conteudo = j.content;
+  if (!conteudo) conteudo = (await (await pedir(cfg, `/git/blobs/${j.sha}`)).json()).content; // acima de 1 MB
+  return { sha: j.sha, pacote: await decifrar(atob(conteudo.replace(/\s/g, '')), cfg.senha) };
+}
+/**
+ * Baixa, junta e envia. Se outro aparelho gravar no meio do caminho, o GitHub recusa o envio e tudo recomeça.
+ * @param incorporar (pacote) => Promise<quantas mudanças vieram>
+ */
+export async function sincronizar(cfg, { retrato, incorporar }) {
+  await testar(cfg);
+  for (let tentativa = 0; tentativa < 3; tentativa++) {
+    const { sha, pacote } = await baixar(cfg);
+    const recebidas = pacote ? await incorporar(pacote) : 0;
+    const meu = retrato();
+    if (pacote && impressao(meu) === impressao(pacote)) return { recebidas, enviou: false };
+    const r = await pedir(cfg, `/contents/${ARQUIVO}`, { method: 'PUT', body: JSON.stringify({ message: 'Atualiza a carteira (cifrada)', content: utf8B64(await cifrar(meu, cfg.senha)), ...(sha && { sha }) }) });
+    if (r.ok) return { recebidas, enviou: true };
+    if (r.status !== 409 && r.status !== 422) throw new ErroSincronia(`O GitHub recusou o envio (erro ${r.status}).`);
+  }
+  throw new ErroSincronia('Outro aparelho está sincronizando agora. Tente de novo em instantes.');
+}
+/** Compara conteúdos sem depender da ordem nem da hora em que o retrato foi feito. */
+export function impressao(r) {
+  const l = [];
+  for (const [t, regs] of Object.entries(r.registros)) for (const x of regs) l.push(`${t}/${x.id}@${x.atualizadoEm}`);
+  for (const [k, q] of Object.entries(r.excluidos ?? {})) l.push(`x${k}@${q}`);
+  for (const [id, pontos] of Object.entries(r.series ?? {})) { const d = Object.keys(pontos).sort(); let s = 0; for (const k of d) s += pontos[k][0]; l.push(`s${id}:${d.length}:${d.at(-1)}:${s.toFixed(4)}`); }
+  return l.sort().join('\n');
+}

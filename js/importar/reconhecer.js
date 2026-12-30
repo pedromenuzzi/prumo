@@ -1,0 +1,210 @@
+// Reconhece o tipo de planilha e transforma cada linha em uma proposta de lançamento.
+// Nada é gravado aqui: as propostas passam pela tela de conferência.
+import { lerData, lerNumero, numeroAmbiguo, semAcento } from '../formato.js';
+
+const chave = t => semAcento(t).toLowerCase().replace(/[^a-z0-9]/g, '');
+export const LAYOUTS = {
+  negociacao: { nome: 'B3 · Negociação', exige: ['codigodenegociacao', 'datadonegocio', 'quantidade', 'preco'] },
+  movimentacao: { nome: 'B3 · Movimentação', exige: ['entradasaida', 'data', 'movimentacao', 'produto', 'quantidade'] },
+  proventos: { nome: 'B3 · Proventos recebidos', exige: ['produto', 'pagamento', 'tipodeevento'] },
+  modelo: { nome: 'Modelo do Prumo', exige: ['tipo', 'ativo', 'data', 'quantidade', 'preco', 'situacao'] }
+};
+
+/** Campos que o usuário pode ligar a colunas quando o layout não é conhecido. */
+export const CAMPOS = {
+  data: { nome: 'Data', sinonimos: ['data', 'datadonegocio', 'datapregao', 'pregao', 'datadopregao', 'dtnegocio', 'datadaoperacao', 'datanegociacao', 'date', 'tradedate'], obrigatorio: true },
+  ativo: { nome: 'Ativo (código)', sinonimos: ['ativo', 'ticker', 'codigo', 'papel', 'codigodenegociacao', 'symbol', 'simbolo', 'produto', 'codigodoativo'], obrigatorio: true },
+  tipo: { nome: 'Compra ou venda', sinonimos: ['tipo', 'operacao', 'cv', 'compravenda', 'tipodemovimentacao', 'tipooperacao', 'action', 'side', 'tipodeoperacao'], obrigatorio: true },
+  quantidade: { nome: 'Quantidade', sinonimos: ['quantidade', 'qtd', 'qtde', 'quant', 'quantity', 'shares'], obrigatorio: true },
+  preco: { nome: 'Preço unitário', sinonimos: ['preco', 'precounitario', 'precomedio', 'price', 'valorunitario', 'precors'], obrigatorio: true },
+  taxas: { nome: 'Taxas', sinonimos: ['taxas', 'custos', 'corretagem', 'outroscustos', 'fees', 'commission', 'taxascorretagem', 'taxa'] },
+  conta: { nome: 'Corretora', sinonimos: ['corretora', 'instituicao', 'conta', 'broker', 'corretagemconta'] },
+  moeda: { nome: 'Moeda', sinonimos: ['moeda', 'currency'] },
+  cambio: { nome: 'Câmbio', sinonimos: ['cambio', 'cotacaododolar', 'fx', 'fxrate'] }
+};
+
+export function identificar(linhas) {
+  for (let i = 0; i < Math.min(linhas.length, 25); i++) {
+    const cab = linhas[i].map(chave);
+    for (const [tipo, l] of Object.entries(LAYOUTS)) if (l.exige.every(x => cab.includes(x))) return { tipo, nome: l.nome, cabecalho: i };
+  }
+  // Layout desconhecido: a linha com mais nomes de coluna reconhecíveis é o cabeçalho provável.
+  let melhor = { cabecalho: 0, acertos: 0 };
+  for (let i = 0; i < Math.min(linhas.length, 25); i++) {
+    const acertos = Object.keys(sugerir(linhas[i])).length;
+    if (acertos > melhor.acertos) melhor = { cabecalho: i, acertos };
+  }
+  return { tipo: 'generico', nome: 'Planilha própria', cabecalho: melhor.cabecalho, mapa: sugerir(linhas[melhor.cabecalho] ?? []) };
+}
+export function sugerir(cabecalho) {
+  const cab = cabecalho.map(chave), mapa = {};
+  for (const [campo, { sinonimos }] of Object.entries(CAMPOS)) for (const s of sinonimos) { const i = cab.indexOf(s); if (i >= 0 && !Object.values(mapa).includes(i)) { mapa[campo] = i; break; } }
+  return mapa;
+}
+
+const TICKER = /^[A-Z][A-Z0-9]{3}\d{1,2}$/;
+/** "petr4f" → "PETR4" (o F marca o mercado fracionário: é o mesmo papel). */
+export function normalizarTicker(t) {
+  const s = String(t ?? '').trim().toUpperCase().replace(/\.SA$/, '');
+  return /^[A-Z][A-Z0-9]{3}\d{1,2}F$/.test(s) ? s.slice(0, -1) : s;
+}
+const doProduto = p => normalizarTicker(String(p ?? '').split(/\s+-\s+/)[0]);
+const FORA = /^(tesouro|cdb|lci|lca|deb|debenture|cra|cri|rdb|lc|lf|coe|futuro|opcao|termo|dolar)\b/i;
+
+export function propor(linhas, ident, { mapa = ident.mapa, decimal = 'auto' } = {}) {
+  const cab = linhas[ident.cabecalho].map(chave);
+  const corpo = linhas.slice(ident.cabecalho + 1).map((celulas, i) => ({ celulas, n: ident.cabecalho + 2 + i })).filter(l => l.celulas.some(c => c !== '' && c != null));
+  const col = nome => cab.indexOf(nome);
+  const fn = { negociacao, movimentacao, proventos: proventosRecebidos, modelo, generico }[ident.tipo];
+  return corpo.map(l => {
+    const p = { n: l.n, destino: null, dados: {}, erros: [], avisos: [], original: l.celulas.filter(c => c !== '').join(' · ') };
+    const pegar = nome => l.celulas[col(nome)] ?? '';
+    const num = (bruto, rotulo, { obrigatorio = true, positivo = true } = {}) => {
+      const v = lerNumero(bruto, decimal);
+      if (v == null && obrigatorio) p.erros.push(`${rotulo}: “${bruto || 'vazio'}” não é um número.`);
+      if (v != null && positivo && v <= 0 && obrigatorio) p.erros.push(`${rotulo} precisa ser maior que zero.`);
+      if (decimal === 'auto' && numeroAmbiguo(bruto)) p.avisos.push(`${rotulo} “${bruto}” foi lido como ${v} (milhar). Se o ponto for decimal, corrija a linha.`);
+      return v;
+    };
+    const dia = (bruto, rotulo = 'Data') => { const d = lerData(bruto); if (!d) p.erros.push(`${rotulo}: “${bruto || 'vazia'}” não é uma data válida. Use dd/mm/aaaa.`); return d; };
+    fn(p, pegar, { num, dia, celulas: l.celulas, mapa });
+    if (p.destino !== 'ignorar') {
+      const t = p.dados.ticker;
+      if (!t) p.erros.push('Falta o código do ativo.');
+      p.dados.mercado ??= TICKER.test(t ?? '') || !t ? 'B3' : null;
+    } else { p.erros = []; }
+    return p;
+  });
+}
+const ignorar = (p, motivo) => { p.destino = 'ignorar'; p.motivo = motivo; };
+
+function negociacao(p, pegar, { num, dia }) {
+  const tipo = chave(pegar('tipodemovimentacao')), mercado = chave(pegar('mercado'));
+  const ticker = normalizarTicker(pegar('codigodenegociacao'));
+  if (/opc|termo|futuro/.test(mercado)) return ignorar(p, 'Opções, termo e futuros não são acompanhados.');
+  p.destino = 'operacao';
+  const op = tipo.startsWith('compra') || tipo === 'c' ? 'compra' : tipo.startsWith('venda') || tipo === 'v' ? 'venda' : null;
+  if (!op) p.erros.push(`Tipo “${pegar('tipodemovimentacao')}” não é compra nem venda.`);
+  Object.assign(p.dados, { tipo: op, ticker, mercado: 'B3', data: dia(pegar('datadonegocio')), quantidade: num(pegar('quantidade'), 'Quantidade'), preco: num(pegar('preco'), 'Preço'), taxas: 0, conta: String(pegar('instituicao')).trim() });
+}
+
+const RENDAS = [[/^juros sobre capital/, 'jcp'], [/^dividendo/, 'dividendo'], [/^rendimento/, 'rendimento'], [/^amortizac/, 'amortizacao'], [/^(reembolso|restituic)/, 'outro']];
+function valores(p, bruto, unit, liquidoInformado, tipo) {
+  // A planilha traz o valor pago; quando ele é menor que quantidade × valor unitário, a diferença é imposto retido.
+  const cheio = bruto && unit ? bruto * unit : null;
+  const reteve = cheio && liquidoInformado && cheio - liquidoInformado > Math.max(0.02, cheio * 0.005);
+  Object.assign(p.dados, { valorBruto: reteve ? arred(cheio) : liquidoInformado, imposto: reteve ? arred(cheio - liquidoInformado) : 0 });
+  if (tipo === 'jcp' && !reteve) p.avisos.push('JCP tem IR retido na fonte e a planilha não mostra a retenção. Confira se o valor já é líquido.');
+}
+const arred = v => Math.round(v * 100) / 100;
+
+function movimentacao(p, pegar, { num, dia }) {
+  const mov = semAcento(pegar('movimentacao')).toLowerCase().trim(), credito = chave(pegar('entradasaida')).startsWith('cred');
+  const produto = String(pegar('produto')), ticker = doProduto(produto), data = dia(pegar('data'));
+  if (FORA.test(semAcento(produto)) || !TICKER.test(ticker)) return ignorar(p, 'Renda fixa, Tesouro e derivativos não são acompanhados.');
+  Object.assign(p.dados, { ticker, mercado: 'B3', conta: String(pegar('instituicao')).trim() });
+  const qtd = lerNumero(pegar('quantidade')), unit = lerNumero(pegar('precounitario')), valor = lerNumero(pegar('valordaoperacao'));
+
+  const renda = RENDAS.find(([r]) => r.test(mov));
+  if (renda) {
+    if (!credito || /transferido/.test(mov)) return ignorar(p, 'Ajuste de provento transferido (aluguel ou estorno). Lance à mão se for seu.');
+    p.destino = 'provento';
+    Object.assign(p.dados, { tipo: renda[1], dataPagamento: data, quantidade: qtd, valorUnitario: unit, status: 'recebido' });
+    if (!valor) p.erros.push('Falta o valor do provento.');
+    return valores(p, qtd, unit, valor, renda[1]);
+  }
+  if (/^transferencia - liquidacao/.test(mov) || mov === 'compra' || mov === 'venda' || /^compra \/ venda/.test(mov)) {
+    p.destino = 'operacao'; p.liquidacao = true;
+    p.avisos.push('Data de liquidação, não do negócio. Prefira o arquivo de Negociação; importar os dois duplica as operações.');
+    return void Object.assign(p.dados, { tipo: credito ? 'compra' : 'venda', data, quantidade: num(pegar('quantidade'), 'Quantidade'), preco: num(pegar('precounitario'), 'Preço'), taxas: 0 });
+  }
+  if (/^leilao de frac/.test(mov)) {
+    p.destino = 'operacao';
+    if (!qtd || !valor) p.erros.push('Falta a quantidade ou o valor do leilão de fração.');
+    p.avisos.push('Venda da fração que sobrou de um evento.');
+    return void Object.assign(p.dados, { tipo: 'venda', data, quantidade: qtd, preco: unit || valor / qtd, taxas: 0 });
+  }
+  if (/^desdobr/.test(mov) || /^grupamento/.test(mov) || /^bonificac/.test(mov)) {
+    if (!credito) return ignorar(p, 'Saída da posição antiga no evento; a entrada já representa a mudança.');
+    p.destino = 'evento';
+    const tipo = mov.startsWith('desd') ? 'desdobramento' : mov.startsWith('grup') ? 'grupamento' : 'bonificacao';
+    if (!qtd) p.erros.push('Falta a quantidade recebida no evento.');
+    // A planilha informa quantas ações entraram; a proporção sai da posição que havia no dia (calculada na conferência).
+    return void Object.assign(p.dados, { tipo, data, quantidadeRecebida: qtd, custoUnitario: tipo === 'bonificacao' ? unit || 0 : undefined });
+  }
+  if (/^fracao/.test(mov)) return ignorar(p, 'A fração sai quando o leilão é pago.');
+  if (/^(atualizacao|incorporac|cisao|resgate)/.test(mov)) return ignorar(p, `“${pegar('movimentacao')}” pode ser troca de código ou reorganização: cadastre o evento à mão se mudou sua posição.`);
+  ignorar(p, `“${pegar('movimentacao')}” não altera posição nem proventos.`);
+}
+
+function proventosRecebidos(p, pegar, { dia }) {
+  const evento = semAcento(pegar('tipodeevento')).toLowerCase(), ticker = doProduto(pegar('produto'));
+  if (!ticker || /^total/i.test(String(pegar('produto')))) return ignorar(p, 'Linha de total.');
+  if (!TICKER.test(ticker)) return ignorar(p, 'Renda fixa e Tesouro não são acompanhados.');
+  p.destino = 'provento';
+  const tipo = RENDAS.find(([r]) => r.test(evento))?.[1] ?? 'outro';
+  const qtd = lerNumero(pegar('quantidade')), unit = lerNumero(pegar('precounitario')), valor = lerNumero(pegar('valorliquido'));
+  if (!valor) p.erros.push('Falta o valor líquido.');
+  Object.assign(p.dados, { tipo, ticker, mercado: 'B3', dataPagamento: dia(pegar('pagamento'), 'Pagamento'), quantidade: qtd, valorUnitario: unit, status: 'recebido', conta: String(pegar('instituicao')).trim() });
+  valores(p, qtd, unit, valor, tipo);
+}
+
+export const TIPOS_RENDA = ['dividendo', 'jcp', 'rendimento', 'amortizacao', 'outro'];
+function modelo(p, pegar, { num, dia }) {
+  const tipo = chave(pegar('tipo')), mercado = { b3: 'B3', eua: 'EUA', outro: 'OUTRO', '': 'B3' }[chave(pegar('mercado'))];
+  const comum = { ticker: (mercado === 'B3' ? normalizarTicker : t => String(t).trim().toUpperCase())(pegar('ativo')), mercado, conta: String(pegar('conta')).trim(), moeda: String(pegar('moeda')).trim().toUpperCase() || undefined, cambio: lerNumero(pegar('cambio')) ?? undefined, nota: String(pegar('observacao')).trim() || undefined };
+  if (!mercado) p.erros.push(`Mercado “${pegar('mercado')}” inválido. Use B3, EUA ou OUTRO.`);
+  if (tipo === 'compra' || tipo === 'venda') {
+    p.destino = 'operacao';
+    Object.assign(p.dados, comum, { tipo, data: dia(pegar('data')), quantidade: num(pegar('quantidade'), 'Quantidade'), preco: num(pegar('preco'), 'Preço'), taxas: num(pegar('taxas'), 'Taxas', { obrigatorio: false }) ?? 0 });
+  } else if (TIPOS_RENDA.includes(tipo)) {
+    p.destino = 'provento';
+    const q = num(pegar('quantidade'), 'Quantidade'), u = num(pegar('preco'), 'Preço'), situacao = chave(pegar('situacao')) || 'recebido';
+    if (!['recebido', 'anunciado'].includes(situacao)) p.erros.push(`Situação “${pegar('situacao')}” inválida. Use recebido ou anunciado.`);
+    Object.assign(p.dados, comum, { tipo, dataPagamento: dia(pegar('data')), quantidade: q, valorUnitario: u, valorBruto: q && u ? arred(q * u) : null, imposto: num(pegar('taxas'), 'Taxas', { obrigatorio: false }) ?? 0, status: situacao });
+  } else { p.destino = 'operacao'; p.erros.push(`Tipo “${pegar('tipo') || 'vazio'}” inválido. Use compra, venda, dividendo, jcp, rendimento, amortizacao ou outro.`); Object.assign(p.dados, comum); }
+}
+
+function generico(p, _, { num, dia, celulas, mapa }) {
+  const v = campo => (mapa[campo] == null ? '' : celulas[mapa[campo]] ?? '');
+  const t = chave(v('tipo'));
+  p.destino = 'operacao';
+  let quantidade = num(v('quantidade'), 'Quantidade', { positivo: false });
+  let tipo = /^(c|compra|buy|b|bought|aplicacao|credito)/.test(t) ? 'compra' : /^(v|venda|sell|s|sold|resgate|debito)/.test(t) ? 'venda' : null;
+  if (!tipo && mapa.tipo == null && quantidade) tipo = quantidade > 0 ? 'compra' : 'venda';
+  if (!tipo) p.erros.push(`Tipo “${v('tipo') || 'vazio'}” não é compra nem venda.`);
+  if (quantidade === 0) p.erros.push('Quantidade precisa ser maior que zero.');
+  Object.assign(p.dados, {
+    tipo, ticker: doProduto(v('ativo')), data: dia(v('data')), quantidade: quantidade == null ? null : Math.abs(quantidade), preco: num(v('preco'), 'Preço'),
+    taxas: mapa.taxas == null ? 0 : Math.abs(num(v('taxas'), 'Taxas', { obrigatorio: false }) ?? 0), conta: String(v('conta')).trim(),
+    moeda: String(v('moeda')).trim().toUpperCase() || undefined, cambio: mapa.cambio == null ? undefined : num(v('cambio'), 'Câmbio', { obrigatorio: false }) ?? undefined
+  });
+}
+
+/** Arquivo gerado por ferramentas/pluggy.mjs (Open Finance, no seu computador). */
+export function proporPluggy(json, porIsin) {
+  return json.transacoes.map((t, i) => {
+    const p = { n: i + 1, destino: null, dados: {}, erros: [], avisos: [], original: `${t.tipo} · ${t.codigo ?? t.nome} · ${t.data} · ${t.quantidade ?? ''} × ${t.valorUnitario ?? ''}` };
+    let ticker = normalizarTicker(t.codigo);
+    if (!TICKER.test(ticker)) ticker = porIsin(t.isin) ?? '';
+    if (!ticker) { p.erros.push(`Não foi possível saber o código de “${t.nome}”. Corrija antes de gravar.`); }
+    Object.assign(p.dados, { ticker, mercado: 'B3', conta: t.instituicao || 'Open Finance', externoId: t.id });
+    const data = lerData(t.data);
+    if (!data) p.erros.push('Data inválida.');
+    if (t.tipo === 'BUY' || t.tipo === 'SELL') {
+      p.destino = 'operacao';
+      if (!(t.quantidade > 0) || !(t.valorUnitario > 0)) p.erros.push('O banco não informou quantidade ou preço.');
+      Object.assign(p.dados, { tipo: t.tipo === 'BUY' ? 'compra' : 'venda', data, quantidade: t.quantidade, preco: t.valorUnitario, taxas: arred(t.taxas || 0) });
+    } else if (t.tipo === 'INTEREST' || t.tipo === 'AMORTIZATION') {
+      p.destino = 'provento';
+      const d = semAcento(t.descricao).toLowerCase();
+      const tipo = t.tipo === 'AMORTIZATION' ? 'amortizacao' : /juros|jcp/.test(d) ? 'jcp' : /dividendo/.test(d) ? 'dividendo' : t.subtipo === 'REAL_ESTATE_FUND' || /rendimento/.test(d) ? 'rendimento' : 'outro';
+      if (tipo === 'outro') p.avisos.push('O banco não disse qual é o tipo do provento. Ajuste se souber.');
+      if (!(t.valor > 0)) p.erros.push('O banco não informou o valor.');
+      const liquido = t.valorLiquido > 0 ? t.valorLiquido : t.valor;
+      Object.assign(p.dados, { tipo, dataPagamento: data, quantidade: t.quantidade ?? null, valorUnitario: t.valorUnitario ?? null, valorBruto: Math.max(t.valor, liquido), imposto: arred(Math.max(t.valor - liquido, 0)), status: 'recebido' });
+    } else ignorar(p, `Movimento “${t.tipo}” não altera quantidade nem proventos aqui.`);
+    if (p.destino === 'ignorar') p.erros = [];
+    return p;
+  });
+}

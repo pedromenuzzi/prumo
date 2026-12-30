@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Prumo</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://brapi.dev https://api.twelvedata.com https://olinda.bcb.gov.br https://api.github.com; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="description" content="Acompanhamento pessoal de carteira de investimentos.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0d1617">
+<meta name="color-scheme" content="dark">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Prumo">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icones/icone-192.png">
+<link rel="apple-touch-icon" href="icones/icone-180.png">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<a class="pular" href="#conteudo">Ir para o conteúdo</a>
+<div id="app">
+  <nav id="lateral" aria-label="Principal"></nav>
+  <div id="corpo">
+    <header id="topo"></header>
+    <main id="conteudo" tabindex="-1"><p class="carregando">Abrindo sua carteira…</p></main>
+  </div>
+  <nav id="abas" aria-label="Principal"></nav>
+</div>
+<div id="avisos" role="status" aria-live="polite"></div>
+<noscript>O Prumo precisa de JavaScript para funcionar.</noscript>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

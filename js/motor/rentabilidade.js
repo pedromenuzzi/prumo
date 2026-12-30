@@ -1,0 +1,173 @@
+// Rentabilidade de um conjunto de ativos (e do caixa, quando controlado).
+//
+// Perímetro "títulos": compra é dinheiro que entra na carteira; venda e provento recebido são dinheiro que sai.
+// Perímetro "com caixa": só aportes e retiradas entram ou saem; compras, vendas e proventos são movimentos internos.
+//
+// TWR (ponderada pelo tempo)     encadeia o retorno entre fluxos; não depende de quando nem quanto você aportou.
+// MWR (ponderada pelo dinheiro)  taxa interna de retorno do período; reflete o resultado do seu dinheiro.
+import { diasEntre, somarDias } from '../datas.js';
+import { situacaoEm } from './posicoes.js';
+import { saldoPorMoeda } from './caixa.js';
+
+const ZERO = 1e-8;
+
+export function perimetroDeTitulos(estados, precos, hoje) {
+  const ids = new Set(estados.map(e => e.id));
+  const fluxos = [];
+  for (const e of estados) for (const x of e.fluxos) fluxos.push(x);
+  return {
+    // Uma troca de código dentro do próprio conjunto entra e sai pelo mesmo valor e se anula na soma do dia.
+    fluxos: fluxos.map(x => ({ data: x.data, valor: x.brl })), estados, ids,
+    valorEm: data => avaliar(estados, precos, data),
+    valorAtual: () => avaliar(estados, precos, hoje, true)
+  };
+}
+
+export function perimetroComCaixa(estados, precos, hoje, lancamentos) {
+  const base = perimetroDeTitulos(estados, precos, hoje);
+  const comCaixa = (v, data, atual) => {
+    const faltando = [...v.faltando];
+    let valor = v.valor;
+    for (const [moeda, saldo] of Object.entries(saldoPorMoeda(lancamentos, data))) {
+      if (Math.abs(saldo) < 0.005) continue;
+      const fx = atual ? precos.cambioAtual(moeda, data) : precos.cambio(moeda, data);
+      if (fx) valor += saldo * fx.valor; else faltando.push({ id: `FX:${moeda}`, data });
+    }
+    return { valor, faltando };
+  };
+  return {
+    ...base,
+    fluxos: lancamentos.filter(l => l.externo).map(l => ({ data: l.data, valor: l.valor * (precos.cambio(l.moeda, l.data)?.valor ?? NaN) })),
+    valorEm: d => comCaixa(base.valorEm(d), d, false),
+    valorAtual: () => comCaixa(base.valorAtual(), hoje, true)
+  };
+}
+
+function avaliar(estados, precos, data, atual = false) {
+  let valor = 0; const faltando = [];
+  for (const e of estados) {
+    const { q } = situacaoEm(e, data);
+    if (q < ZERO) continue;
+    const p = atual ? precos.atual(e.id, data) : precos.em(e.id, data);
+    const fx = atual ? precos.cambioAtual(e.ativo.moeda, data) : precos.cambio(e.ativo.moeda, data);
+    if (!p) faltando.push({ id: e.id, data });
+    else if (!fx) faltando.push({ id: `FX:${e.ativo.moeda}`, data });
+    else valor += q * p.valor * fx.valor;
+  }
+  return { valor, faltando };
+}
+
+/** Período entre o fechamento de S (exclusive) e o fim em E (inclusive). S null = desde o primeiro fluxo. */
+export function periodo(per, S, E, hoje) {
+  const datas = per.fluxos.map(x => x.data).sort();
+  if (!datas.length) return null;
+  const antesDeTudo = somarDias(datas[0], -1);
+  const inicio = !S || S < antesDeTudo ? antesDeTudo : S;
+  if (inicio >= E) return null;
+  const noFim = () => (E === hoje ? per.valorAtual() : per.valorEm(E));
+
+  const dias = new Map();
+  let entradas = 0, saidas = 0;
+  for (const x of per.fluxos) {
+    if (x.data <= inicio || x.data > E) continue;
+    const d = dias.get(x.data) ?? dias.set(x.data, { liquido: 0, entrou: 0, saiu: 0 }).get(x.data);
+    d.liquido += x.valor;
+    if (x.valor > 0) { d.entrou += x.valor; entradas += x.valor; } else { d.saiu -= x.valor; saidas -= x.valor; }
+  }
+  const vIni = inicio === antesDeTudo ? { valor: 0, faltando: [] } : per.valorEm(inicio);
+  const vFim = noFim();
+  const semCambio = Number.isNaN(entradas) || Number.isNaN(saidas);
+  const completo = !vIni.faltando.length && !vFim.faltando.length && !semCambio;
+  const faltandoNasPontas = [...vIni.faltando, ...vFim.faltando];
+
+  const saida = {
+    inicio, fim: E, desdeOInicio: inicio === antesDeTudo,
+    valorInicial: vIni.faltando.length ? null : vIni.valor, valorFinal: vFim.faltando.length ? null : vFim.valor,
+    entradas, saidas, resultado: completo ? vFim.valor - vIni.valor - entradas + saidas : null,
+    twr: { valor: null, faltando: [] }, mwr: { valor: null, faltando: faltandoNasPontas }, semCambio
+  };
+  if (!semCambio) {
+    saida.twr = ponderadaPeloTempo(per, inicio, E, dias, vIni, vFim);
+    if (completo) saida.mwr = { valor: ponderadaPeloDinheiro(vIni.valor, vFim.valor, per.fluxos, inicio, E), faltando: [] };
+  }
+  const n = diasEntre(inicio, E);
+  for (const m of [saida.twr, saida.mwr]) m.anual = m.valor != null && n >= 365 ? (1 + m.valor) ** (365 / n) - 1 : null;
+  return saida;
+}
+
+function ponderadaPeloTempo(per, S, E, dias, vIni, vFim) {
+  const faltando = new Map();
+  const anotar = v => { for (const x of v.faltando) faltando.set(`${x.id}|${x.data}`, x); return v.valor; };
+  let base = anotar(vIni), acumulado = 1, ultimo = S;
+  for (const d of [...dias.keys()].sort()) {
+    const { liquido, entrou, saiu } = dias.get(d);
+    if (!entrou && !saiu) continue;
+    const vDia = d === E ? anotar(vFim) : anotar(per.valorEm(d));
+    if (liquido > ZERO) {
+      // Dinheiro novo entra no começo do dia: antes dele, fecha-se o retorno acumulado até a véspera.
+      const vespera = somarDias(d, -1);
+      const vAntes = vespera <= ultimo ? base : anotar(per.valorEm(vespera));
+      if (base > ZERO) acumulado *= vAntes / base;
+      acumulado *= vDia / (vAntes + liquido);
+    } else {
+      // Dinheiro que sai deixa a carteira no fim do dia.
+      const partida = base > ZERO ? base : entrou;
+      if (partida > ZERO) acumulado *= (vDia + (base > ZERO ? -liquido : saiu)) / partida;
+    }
+    base = vDia; ultimo = d;
+  }
+  if (E > ultimo) { const v = anotar(vFim); if (base > ZERO) acumulado *= v / base; }
+  return faltando.size || !Number.isFinite(acumulado) ? { valor: null, faltando: [...faltando.values()] } : { valor: acumulado - 1, faltando: [] };
+}
+
+/** Taxa interna de retorno do período inteiro (não anualizada). Entrada conta desde o começo do dia; saída, no fim. */
+export function ponderadaPeloDinheiro(v0, v1, fluxos, S, E) {
+  const T = diasEntre(S, E);
+  const f = [];
+  if (v0 > ZERO) f.push([v0, 1]);
+  for (const x of fluxos) if (x.data > S && x.data <= E && x.valor) f.push([x.valor, (diasEntre(x.data, E) + (x.valor > 0 ? 1 : 0)) / T]);
+  if (!f.some(([v]) => v > 0)) return null;
+  const g = r => f.reduce((s, [v, w]) => s + v * (1 + r) ** w, 0) - v1;
+  // Procura a mudança de sinal mais próxima de zero e refina por bisseção.
+  const grade = [0]; for (let k = 1; k <= 400; k++) { grade.push(Math.expm1(k * 0.02)); grade.unshift(Math.expm1(-k * 0.02)); }
+  let melhor = null;
+  for (let i = 1; i < grade.length; i++) {
+    const a = g(grade[i - 1]), b = g(grade[i]);
+    if (a === 0) { melhor = perto(melhor, [grade[i - 1], grade[i - 1]]); continue; }
+    if (a * b < 0) melhor = perto(melhor, [grade[i - 1], grade[i]]);
+  }
+  if (!melhor) return Math.abs(g(-1 + 1e-12)) < 0.005 ? -1 : null;
+  let [a, b] = melhor;
+  if (a === b) return a;
+  const sa = Math.sign(g(a));
+  for (let i = 0; i < 100; i++) { const m = (a + b) / 2; if (Math.sign(g(m)) === sa) a = m; else b = m; }
+  return (a + b) / 2;
+}
+const perto = (x, y) => (!x || Math.min(Math.abs(y[0]), Math.abs(y[1])) < Math.min(Math.abs(x[0]), Math.abs(x[1])) ? y : x);
+
+/** Retorno da última sessão, com o fechamento anterior informado pela própria fonte da cotação. */
+export function ultimaSessao(estados, precos, hoje) {
+  let v0 = 0, v1 = 0, liquido = 0, entrou = 0, saiu = 0; const faltando = []; let sessao = null;
+  for (const e of estados) {
+    const c = precos.atual(e.id, hoje);
+    const dia = c?.referencia ?? hoje, antes = situacaoEm(e, somarDias(dia, -1)), depois = situacaoEm(e, dia);
+    if (antes.q < ZERO && depois.q < ZERO) continue;
+    const fx1 = precos.cambioAtual(e.ativo.moeda, hoje), fx0 = precos.cambio(e.ativo.moeda, somarDias(dia, -1));
+    if (!c || c.anterior == null || !fx1 || !fx0) { faltando.push({ id: e.id, data: dia }); continue; }
+    if (!sessao || dia > sessao) sessao = dia;
+    v0 += antes.q * precos.fator(e.id, somarDias(dia, -1), dia) * c.anterior * fx0.valor;
+    v1 += depois.q * c.valor * fx1.valor;
+    for (const x of e.fluxos) if (x.data === dia) { liquido += x.brl; if (x.brl > 0) entrou += x.brl; else saiu -= x.brl; }
+  }
+  const base = v0 > ZERO ? v0 + Math.max(liquido, 0) : entrou;
+  const fim = v0 > ZERO ? v1 + Math.max(-liquido, 0) : v1 + saiu;
+  return { sessao, faltando, valor: base > ZERO ? fim / base - 1 : null, resultado: base > ZERO ? fim - base : null };
+}
+
+/** De onde veio o resultado do período: valorização, vendas, proventos e bonificações. */
+export function decompor(estados, p) {
+  const dentro = d => d > p.inicio && d <= p.fim;
+  const soma = campo => estados.reduce((s, e) => s + e[campo[0]].reduce((t, x) => t + (dentro(x.data) ? x[campo[1]] : 0), 0), 0);
+  const realizado = soma(['vendas', 'resultadoBRL']), proventos = soma(['rendas', 'brl']), bonificacoes = soma(['bonificacoes', 'brl']);
+  return { realizado, proventos, bonificacoes, naoRealizado: p.resultado == null ? null : p.resultado - realizado - proventos - bonificacoes };
+}

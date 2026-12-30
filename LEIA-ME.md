@@ -1,0 +1,126 @@
+# Prumo
+
+App web para acompanhar uma carteira de investimentos no notebook e no iPhone. Mostra posições, preço médio, distribuição, rentabilidade e proventos.
+
+Não há servidor nem cadastro. Os dados ficam gravados no navegador de cada aparelho.
+
+## Abrir no notebook
+
+Precisa do Node 20.11 ou mais novo. Na pasta do Prumo:
+
+```bash
+npm run dev
+```
+
+Depois abra <http://localhost:5190>. Esse endereço só funciona no próprio notebook.
+
+## Instalar no iPhone
+
+1. Abra <https://pedromenuzzi.github.io/prumo/> no Safari.
+2. Toque no menu ao lado do endereço e em **Compartilhar**.
+3. Toque em **Ver Mais**, escolha **Adicionar à Tela de Início** e deixe **Abrir como app web** ligado.
+4. Toque em **Adicionar** e abra o Prumo pelo ícone novo.
+
+Instale antes de importar. O iPhone separa os dados do app instalado dos dados do Safari.
+
+## Começar com os seus dados
+
+1. Entre em <https://www.investidor.b3.com.br> e baixe em Excel os extratos **Negociação** e **Movimentação**. Se o período for longo, baixe um arquivo por ano.
+2. No Prumo, vá em **Importar** e abra primeiro a Negociação, depois a Movimentação.
+3. Confira a lista, corrija o que estiver marcado e grave. Nada entra antes disso.
+4. Para o que não está na B3, registre à mão ou use o modelo CSV, que se baixa na mesma tela.
+5. Para ter a rentabilidade ponderada pelo tempo desde o início, abra em **Ajustes › Histórico de preços** o arquivo COTAHIST do site da B3.
+6. Faça um backup em **Ajustes › Backup e exportação**.
+
+Para conhecer o app antes, use **Ver demonstração**. Os ativos e preços são fictícios e ficam em um banco separado do seu.
+
+## Arquivos aceitos
+
+| Arquivo | Formato | O que entra |
+|---|---|---|
+| B3 · Negociação | .xlsx, .csv | compras e vendas |
+| B3 · Movimentação | .xlsx, .csv | proventos, desdobramentos, grupamentos e bonificações |
+| B3 · Proventos recebidos | .xlsx, .csv | proventos |
+| Modelo do Prumo | .csv | compras, vendas e proventos, inclusive do exterior |
+| Planilha própria | .xlsx, .csv | compras e vendas; você indica as colunas |
+| Open Finance | .json gerado por `ferramentas/pluggy.mjs` | compras, vendas e proventos |
+| Preços | COTAHIST .zip ou .txt, .csv, .xlsx | fechamentos passados |
+
+O limite das planilhas é de 20 MB. PDF, nota de corretagem e .xls antigo não são aceitos.
+
+Lançamentos que já existem aparecem como "possível duplicidade" e ficam desmarcados. Uma importação inteira pode ser desfeita.
+
+## De onde vêm os dados
+
+| Dado | Fonte | Cadastro | O que a fonte recebe |
+|---|---|---|---|
+| Cotação da B3 | lista pública da [brapi.dev](https://brapi.dev) | não | nada sobre a sua carteira |
+| Cotação da B3 com hora e 3 meses de histórico | brapi.dev com token gratuito | opcional | códigos dos seus ativos |
+| Proventos anunciados | brapi.dev, plano pago | opcional | códigos dos seus ativos |
+| Ativos dos Estados Unidos | [Twelve Data](https://twelvedata.com), plano gratuito | chave gratuita | códigos dos seus ativos |
+| Câmbio | PTAX de venda do [Banco Central](https://olinda.bcb.gov.br) | não | datas consultadas |
+| Fechamentos antigos da B3 | arquivo COTAHIST, aberto por você | não | nada |
+
+Cada cotação mostra data e fonte. Quando falta preço, o Prumo diz que não há cotação e deixa o ativo fora do patrimônio. Ele nunca estima um preço.
+
+## Notebook e iPhone
+
+- **Por arquivo:** faça o backup em um aparelho e, no outro, use **Restaurar backup › Juntar**. Vence a alteração mais recente de cada lançamento.
+- **Automático:** o Prumo grava um arquivo cifrado em um repositório **privado** seu no GitHub. É preciso criar um token com acesso só a esse repositório e escolher uma frase-senha. Se ela for esquecida, o arquivo não pode ser aberto.
+
+## Segurança
+
+- O Prumo nunca pede senha de banco, senha da B3 ou código de autenticação.
+- Chaves e tokens ficam só no aparelho em que foram digitados. Não entram no backup nem na sincronização.
+- O backup em arquivo não é cifrado. Guarde em lugar seguro.
+- O app só consegue falar com a brapi, a Twelve Data, o Banco Central e o GitHub. O navegador bloqueia qualquer outro endereço.
+- Quem usa o aparelho desbloqueado consegue abrir o app: não há senha própria.
+
+## Conexão com a B3 e com o Inter
+
+Verificado em 30/12/2026:
+
+- **B3:** a API da Área do Investidor é contratada por empresas. A partir de janeiro de 2027, há um piso de R$ 500 por mês.
+- **Banco Inter:** o portal de desenvolvedores é para empresas e não lista investimentos.
+- **Open Finance pela Pluggy:** é o caminho autorizado para uma pessoa ler os próprios dados. Depende de você criar a conta e autorizar o Inter. **Ainda não foi testado com uma conta real.**
+
+Para usar a Pluggy, crie a conta em <https://passport.pluggy.ai>, autorize o banco e guarde as chaves nas Chaves do macOS:
+
+```bash
+node ferramentas/pluggy.mjs configurar
+```
+
+Depois gere o arquivo, que vai para a pasta Downloads, e importe no Prumo:
+
+```bash
+node ferramentas/pluggy.mjs
+```
+
+A chave vence a cada 180 dias. Para apagá-la deste Mac, use `node ferramentas/pluggy.mjs esquecer`.
+
+## Limitações
+
+- Não acompanha renda fixa, Tesouro Direto, fundos comuns, opções nem venda a descoberto.
+- Não calcula imposto a pagar.
+- A lista pública da brapi traz o último preço, mas não a hora do negócio.
+- Sem o fechamento dos dias de compra e venda, a rentabilidade ponderada pelo tempo fica indisponível. A ponderada pelo dinheiro continua funcionando.
+- A Negociação da B3 não traz corretagem. Acrescente as taxas editando a operação.
+- O leitor dos extratos foi testado com planilhas montadas no formato da B3, não com um extrato real.
+
+## Publicar
+
+O app é formado só por arquivos estáticos e está no GitHub Pages, a partir da branch `main`. O código não contém nenhum dado da carteira, e o `.gitignore` impede que planilhas e backups sejam publicados.
+
+Depois de mudar qualquer arquivo, gere uma nova versão antes de publicar. Sem isso, os aparelhos continuam com a antiga:
+
+```bash
+npm run versao
+```
+
+## Testes
+
+```bash
+npm test
+```
+
+Os testes cobrem preço médio, eventos, câmbio, rentabilidade, importação, duplicidades, backup, cifra e demonstração.

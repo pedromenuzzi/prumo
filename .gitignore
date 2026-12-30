@@ -1,0 +1,11 @@
+.DS_Store
+node_modules/
+# Nunca publicar dados da carteira
+*.xlsx
+*.xls
+*.csv
+*.zip
+*.txt
+*.pdf
+*.json
+!package.json

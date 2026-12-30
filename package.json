@@ -1,0 +1,12 @@
+{
+  "name": "prumo",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Acompanhamento pessoal de carteira de investimentos (PWA, sem servidor)",
+  "scripts": {
+    "dev": "node ferramentas/servir.mjs",
+    "test": "node --test testes/*.test.js",
+    "versao": "node ferramentas/versao.mjs"
+  }
+}

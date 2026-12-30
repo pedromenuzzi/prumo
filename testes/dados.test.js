@@ -1,0 +1,85 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { cifrar, decifrar } from '../js/cripto.js';
+import { mesclar } from '../js/estado.js';
+import { sincronizar, impressao } from '../js/sincronia.js';
+import { lerCotahist } from '../js/fontes/cotahist.js';
+import { doCatalogo } from '../js/fontes/brapi.js';
+import { pregao } from '../js/datas.js';
+import { aliquotaJcp } from '../js/atualizar.js';
+
+const vazio = () => Object.fromEntries(['ativo', 'operacao', 'evento', 'provento', 'caixa', 'preferencia'].map(t => [t, []]));
+const pacote = (operacoes = [], excluidos = {}, series = {}) => ({ formato: 'prumo-backup', versao: 1, registros: { ...vazio(), operacao: operacoes }, excluidos, series });
+const local = p => ({ registros: Object.fromEntries(Object.entries(p.registros).map(([t, l]) => [t, new Map(l.map(r => [r.id, r]))])), excluidos: new Map(Object.entries(p.excluidos)) });
+
+test('cifra vai e volta; senha errada é recusada; o texto não fica legível', async () => {
+  const c = await cifrar({ segredo: 'PETR4 100 ações' }, 'frase longa e única');
+  assert.ok(!c.includes('PETR4')); assert.deepEqual(await decifrar(c, 'frase longa e única'), { segredo: 'PETR4 100 ações' });
+  await assert.rejects(decifrar(c, 'outra'), /Frase-senha incorreta/);
+});
+test('mesclar: vence a alteração mais recente e o que foi excluído não volta', () => {
+  const aqui = local(pacote([{ id: 'a', v: 1, atualizadoEm: '2025-01-02' }, { id: 'b', v: 1, atualizadoEm: '2025-01-05' }], { 'operacao/c': '2025-01-10' }));
+  const m = mesclar(aqui, pacote([{ id: 'a', v: 2, atualizadoEm: '2025-01-03' }, { id: 'c', v: 1, atualizadoEm: '2025-01-04' }, { id: 'd', v: 1, atualizadoEm: '2025-01-01' }], { 'operacao/b': '2025-01-04' }));
+  assert.deepEqual(m.salvar.map(([, r]) => `${r.id}${r.v}`), ['a2', 'd1']); assert.deepEqual(m.excluir, []);
+  assert.equal(mesclar(aqui, pacote([], { 'operacao/a': '2025-01-09' })).excluir.length, 1);
+});
+
+/** Simula a API de conteúdo do GitHub, com recusa quando o sha está velho. */
+function github({ privado = true, corrida } = {}) {
+  let arq = null, n = 0;
+  const r = (status, j) => ({ status, ok: status < 300, json: async () => j });
+  return {
+    envios: () => n, conteudo: () => arq && Buffer.from(arq.content, 'base64').toString(),
+    buscar: async (url, o = {}) => {
+      if (!o.headers.Authorization.endsWith('certo')) return r(401);
+      if (url.endsWith('/u/dados')) return r(200, { private: privado });
+      if (o.method !== 'PUT') return arq ? r(200, arq) : r(404);
+      const b = JSON.parse(o.body); if (corrida) { const c = corrida; corrida = null; await c(); }
+      if ((arq?.sha ?? undefined) !== b.sha) return r(409);
+      arq = { sha: `s${++n}`, content: b.content }; return r(200, {});
+    }
+  };
+}
+const aparelho = p => { let atual = p; return { ver: () => atual, retrato: () => atual, incorporar: async j => { const l = local(atual), m = mesclar(l, j); for (const [t, x] of m.salvar) l.registros[t].set(x.id, x); atual = { ...atual, registros: Object.fromEntries(Object.entries(l.registros).map(([t, mm]) => [t, [...mm.values()]])) }; return m.salvar.length; } }; };
+
+test('sincronização: dois aparelhos convergem, mesmo gravando ao mesmo tempo', async () => {
+  const note = aparelho(pacote([{ id: 'a', atualizadoEm: '1' }])), iphone = aparelho(pacote([{ id: 'b', atualizadoEm: '1' }]));
+  const cfg = { repo: 'u/dados', token: 'certo', senha: 'frase' };
+  const gh = github({ corrida: () => sincronizar({ ...cfg, buscar: gh.buscar }, iphone) });
+  await sincronizar({ ...cfg, buscar: gh.buscar }, note);
+  await sincronizar({ ...cfg, buscar: gh.buscar }, iphone);
+  assert.equal(impressao(note.ver()), impressao(iphone.ver())); assert.equal(note.ver().registros.operacao.length, 2);
+  assert.ok(!gh.conteudo().includes('operacao'));
+  const antes = gh.envios(); assert.equal((await sincronizar({ ...cfg, buscar: gh.buscar }, note)).enviou, false); assert.equal(gh.envios(), antes);
+});
+test('sincronização recusa repositório público e token inválido', async () => {
+  const a = aparelho(pacote());
+  await assert.rejects(sincronizar({ repo: 'u/dados', token: 'certo', senha: 'x', buscar: github({ privado: false }).buscar }, a), /público/);
+  await assert.rejects(sincronizar({ repo: 'u/dados', token: 'errado', senha: 'x', buscar: github().buscar }, a), /recusou o token/);
+});
+
+const linhaB3 = (data, cod, preco, { mercado = '010', fator = 1 } = {}) => {
+  const l = Array(245).fill(' '), por = (i, t) => [...t].forEach((c, k) => { l[i + k] = c; });
+  por(0, '01'); por(2, data); por(10, '02'); por(12, cod.padEnd(12)); por(24, mercado); por(108, String(Math.round(preco * 100)).padStart(13, '0')); por(210, String(fator).padStart(7, '0'));
+  return l.join('');
+};
+test('COTAHIST: lê só os papéis pedidos, do mercado à vista, com fator de cotação', async () => {
+  const txt = ['00COTAHIST.2025BOVESPA 20250110'.padEnd(245), linhaB3('20250109', 'AAAA3', 10.55), linhaB3('20250110', 'AAAA3', 11), linhaB3('20250110', 'AAAA3', 99, { mercado: '020' }), linhaB3('20250110', 'BBBB4', 5), linhaB3('20250110', 'CCCC3', 2500, { fator: 1000 }), '99COTAHIST'.padEnd(245)].join('\r\n');
+  const r = await lerCotahist(new Blob([txt]), new Set(['AAAA3', 'CCCC3']));
+  assert.deepEqual(r.pontos, { AAAA3: { '2025-01-09': [10.55, 'b3', 0], '2025-01-10': [11, 'b3', 0] }, CCCC3: { '2025-01-10': [2.5, 'b3', 0] } });
+  assert.deepEqual([r.de, r.ate], ['2025-01-09', '2025-01-10']);
+  await assert.rejects(lerCotahist(new Blob(['qualquer coisa que não é da B3']), new Set()), /não é uma série histórica/);
+});
+test('pregão de referência respeita horário, fim de semana e feriado', () => {
+  const p = (iso, f) => { const x = pregao(iso, f); return `${x.data} ${x.encerrado}`; };
+  assert.equal(p('2026-12-30T12:00:00Z'), '2026-12-29 true');   // 9h em São Paulo, antes de abrir
+  assert.equal(p('2026-12-30T15:00:00Z'), '2026-12-30 false');
+  assert.equal(p('2026-12-30T22:00:00Z'), '2026-12-30 true');
+  assert.equal(p('2026-12-27T15:00:00Z', ['2026-12-24', '2026-12-25']), '2026-12-23 true');
+});
+test('IR sobre JCP muda em 2026', () => { assert.equal(aliquotaJcp('2025-12-31'), 0.15); assert.equal(aliquotaJcp('2026-01-01'), 0.175); });
+test('catálogo: classe, setor e país só quando a fonte informa', () => {
+  const x = doCatalogo({ symbol: 'IVVB11', name: 'ISHARE SP500', longName: 'iShares S&P 500 - Investimento no Exterior', subType: 'etf', quote: { lastPrice: 1 } });
+  assert.deepEqual([x.classe, x.pais, x.setor], ['etf', 'Exterior (via fundo)', null]);
+  assert.equal(doCatalogo({ symbol: 'BOVA11', longName: 'iShares Ibovespa', subType: 'etf' }).pais, null);
+});

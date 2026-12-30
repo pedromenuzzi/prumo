@@ -1,0 +1,59 @@
+import { html, acoes, cls, nota, icone } from '../ui.js';
+import { estado, lista, demo } from '../estado.js';
+import { filtro, PERIODOS, contas, nomeDe } from '../visao.js';
+import { CLASSES, MERCADOS } from '../motor/alocacao.js';
+import { FONTES } from '../motor/precos.js';
+import * as f from '../formato.js';
+
+/** Uma linha de filtros que vale para tudo o que está abaixo dela, em todas as telas. */
+export function filtros({ periodo = true } = {}) {
+  const usados = t => [...new Set(lista('ativo').map(a => a[t]))];
+  const sel = (nome, rotulo, opcoes, padrao = '') => html`<label><span class="so-leitor">${rotulo}</span><select data-acao="filtrar" name="${nome}" class="${filtro[nome] !== padrao ? 'ativo' : ''}">${opcoes.map(([v, t]) => html`<option value="${v}" ${v === filtro[nome] ? html`selected` : ''}>${t}</option>`)}</select></label>`;
+  return html`<div class="filtros" role="group" aria-label="Filtros">
+    ${periodo ? sel('periodo', 'Período', Object.entries(PERIODOS), 'ano') : ''}
+    ${sel('mercado', 'Mercado', [['', 'Todos os mercados'], ...usados('mercado').map(m => [m, MERCADOS[m]])])}
+    ${sel('classe', 'Classe', [['', 'Todas as classes'], ...usados('classe').map(c => [c, CLASSES[c]])])}
+    ${sel('conta', 'Corretora', [['', 'Todas as corretoras'], ...contas().map(c => [c, c])])}
+    ${filtro.mercado || filtro.classe || filtro.conta ? html`<button class="botao pequeno" data-acao="limparFiltros">Limpar</button>` : ''}</div>`;
+}
+acoes.filtrar = (_, el) => { filtro[el.name] = el.value; acoes.redesenhar(); };
+acoes.limparFiltros = () => { Object.assign(filtro, { mercado: '', classe: '', conta: '' }); acoes.redesenhar(); };
+
+export const variacao = (v, texto) => html`<span class="${cls(v)}">${texto ?? f.pct(v, { sinal: true })}</span>`;
+export const bloco = (rotulo, valor, { sub, cor, subCor } = {}) => html`<div class="bloco"><dt>${rotulo}</dt><dd class="${cor == null ? '' : cls(cor)}">${valor}${sub ? html`<small class="${subCor == null ? '' : cls(subCor)}">${sub}</small>` : ''}</dd></div>`;
+
+export const barras = (itens, { formato = x => f.pct(x.parte, { casas: 1 }), max = Math.max(...itens.map(i => i.parte)), neutras = [] } = {}) => html`<div class="barras">${itens.map(i => html`<div class="barra ${neutras.includes(i.nome) ? 'neutra' : ''}"><div class="rot"><span>${i.nome}</span><span class="num nowrap">${formato(i)}</span></div><div class="trilho"><div class="cheio" style="width:${(max > 0 ? Math.max(0, i.parte / max) * 100 : 0).toFixed(2)}%"></div></div></div>`)}</div>`;
+
+/** Data e fonte de uma cotação, sempre por extenso. */
+export function origemDaCotacao(p) {
+  const { cot, frescor } = p;
+  if (!cot) return 'Sem cotação. Atualize ou informe o preço.';
+  const fonte = FONTES[cot.fonte] ?? cot.fonte;
+  if (cot.fonte === 'lista') return `${fonte}, consultada em ${f.dataHora(cot.consultadoEm)}. A fonte não informa a hora do negócio; pregão de ${f.data(cot.referencia)}.${frescor.nivel === 'atrasada' ? ` ${frescor.texto}.` : ''}`;
+  return `${fonte}, ${cot.dataHora ? `negócio de ${f.dataHora(cot.dataHora)}` : `preço de ${f.data(cot.referencia)}`}.${frescor.nivel === 'atrasada' ? ` ${frescor.texto}.` : ''}`;
+}
+export const seloFrescor = p => (p.frescor.nivel === 'ok' ? '' : html`<span class="selo ${p.frescor.nivel === 'sem' ? 'erro' : 'atencao'}">${p.frescor.nivel === 'sem' ? 'sem cotação' : 'atrasada'}</span>`);
+
+export function explicarFalta(faltando) {
+  const porId = new Map(); for (const x of faltando) (porId.get(x.id) ?? porId.set(x.id, []).get(x.id)).push(x.data);
+  const itens = [...porId].map(([id, ds]) => `${nomeDe(id)} (${ds.slice(0, 3).map(f.data).join(', ')}${ds.length > 3 ? ` e mais ${ds.length - 3} ${ds.length === 4 ? 'data' : 'datas'}` : ''})`);
+  return itens.length > 6 ? `${itens.slice(0, 6).join('; ')} e mais ${itens.length - 6} ativos` : itens.join('; ');
+}
+export const textoAtualizacao = () => (demo() ? 'Cotações fictícias' : estado.meta.atualizacao ? `Atualizado em ${f.dataHora(estado.meta.atualizacao.em)}` : 'Cotações ainda não consultadas');
+
+export const boasVindas = () => html`<div class="cartao vazio">${icone('carteira')}<h2>Sua carteira começa aqui</h2><p>Importe a planilha de Negociação da Área do Investidor da B3 ou registre a primeira compra. Os dados ficam gravados neste aparelho.</p>
+  <div class="linha" style="justify-content:center"><a class="botao primario" href="#/importar">Importar planilha</a><button class="botao" data-acao="operacao">Registrar compra</button></div><button class="link" data-acao="entrarDemo">Ver com dados de demonstração</button></div>`;
+export const nadaNoFiltro = () => html`<div class="cartao vazio"><p>Nenhum ativo corresponde a estes filtros.</p><button class="botao" data-acao="limparFiltros">Limpar filtros</button></div>`;
+
+export function alertasDaCarteira(v) {
+  const itens = [];
+  if (v.semCotacao.length) itens.push(html`<p><b>${v.semCotacao.length === 1 ? '1 ativo sem cotação' : `${v.semCotacao.length} ativos sem cotação`}</b>: ${v.semCotacao.map(p => p.ativo.ticker).join(', ')}. ${v.semCotacao.length === 1 ? 'Ele fica' : 'Eles ficam'} fora do patrimônio e dos ganhos até haver preço (custo de ${f.moeda(v.semCotacao.reduce((s, p) => s + (p.custoBRL ?? 0), 0))}).</p>`);
+  const velhas = v.posicoes.filter(p => p.frescor.nivel === 'atrasada');
+  if (velhas.length) itens.push(html`<p><b>Cotação atrasada</b>: ${velhas.map(p => `${p.ativo.ticker} (${f.data(p.cot.referencia)})`).join(', ')}.</p>`);
+  for (const a of v.alertas.slice(0, 4)) itens.push(html`<p><b>${a.ativo.ticker}</b>: ${a.texto}</p>`);
+  if (v.alertas.length > 4) itens.push(html`<p>E mais ${v.alertas.length - 4} avisos nos ativos.</p>`);
+  if (v.caixa.semCambio?.length) itens.push(html`<p>Falta o câmbio de ${v.caixa.semCambio.map(c => c.moeda).join(', ')} para converter o caixa.</p>`);
+  const negativas = v.controlado ? [...new Set(v.caixa.itens.filter(i => i.valor < 0).map(i => i.moeda))] : [];
+  if (negativas.length) itens.push(html`<p><b>Caixa negativo em ${negativas.join(', ')}</b>: ${negativas.includes('BRL') ? 'provavelmente faltam aportes registrados' : 'provavelmente falta registrar a conversão de reais para essa moeda'}. A rentabilidade fica incorreta até corrigir.</p>`);
+  return itens.length ? nota(itens, 'alerta') : '';
+}

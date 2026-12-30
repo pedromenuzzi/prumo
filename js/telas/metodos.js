@@ -1,0 +1,26 @@
+import { html } from '../ui.js';
+export const titulo = 'Como calculamos';
+export const voltar = '#/ajustes';
+
+export const explicacaoDosMetodos = () => html`<div class="texto">
+  <p>Comparar o patrimônio de hoje com o de ontem engana: um aporte aumenta o patrimônio sem render nada. Por isso todo cálculo separa o dinheiro que você colocou ou tirou do que os ativos renderam.</p>
+  <h3>Ponderada pelo tempo (TWR)</h3><p>A história é cortada em cada dia com entrada ou saída de dinheiro. Calcula-se o retorno de cada trecho e multiplicam-se todos. Exige o fechamento da véspera e do dia de cada compra. Se faltar algum, o Prumo mostra “indisponível” e diz o que falta, em vez de estimar.</p>
+  <h3>Ponderada pelo dinheiro (MWR ou TIR)</h3><p>É a taxa única que, aplicada a cada aporte desde a sua data, chega ao valor de hoje. O número mostrado é o acumulado do período; a versão ao ano aparece a partir de 365 dias.</p>
+  <h3>O que conta como entrada e saída</h3><p>Sem controle de caixa: compras (com taxas) entram; vendas (menos taxas) e proventos recebidos saem. Com caixa controlado: só aportes e retiradas contam, e o dinheiro parado faz parte da carteira.</p>
+  <p>Entradas valem desde o começo do dia e saídas, no fim. O provento conta na data do pagamento, então pode haver uma queda temporária entre a data ex e o pagamento.</p></div>`;
+
+export const montar = () => html`<div class="pilha">
+  <section class="cartao"><header><h2>Preço médio e eventos</h2></header><div class="texto">
+    <p>O Prumo usa o custo médio ponderado, a regra aplicada no Brasil. Na página de cada ativo, “Como chegamos ao preço médio” mostra a conta passo a passo.</p>
+    <ul><li><b>Compra</b>: soma quantidade × preço <b>mais as taxas</b> ao custo. Preço médio = custo ÷ quantidade.</li>
+      <li><b>Venda</b>: não muda o preço médio. O resultado realizado é o valor vendido, menos as taxas, menos quantidade × preço médio.</li>
+      <li><b>Desdobramento e grupamento</b>: mudam a quantidade. O custo total fica igual, então o preço médio se ajusta na mesma proporção.</li>
+      <li><b>Bonificação</b>: as ações novas entram pelo custo atribuído que a empresa divulga. Sem esse valor, entram com custo zero.</li>
+      <li><b>Amortização</b>: é devolução de capital. Reduz o custo e não conta como renda.</li>
+      <li><b>Troca de código ou incorporação</b>: o custo inteiro passa para o novo código, na proporção informada.</li>
+      <li><b>Frações</b>: a sobra de um evento continua na posição até você registrar a venda do leilão.</li>
+      <li><b>Ativos em outra moeda</b>: o custo em reais usa o câmbio de cada compra. Se você não informar o seu, vale a PTAX de venda do dia.</li></ul>
+    <p>Com o filtro de corretora ligado, o preço médio considera só as operações dela. Se você transferiu papéis entre corretoras, use o filtro “Todas”.</p></div></section>
+  <section class="cartao"><header><h2>Rentabilidade</h2></header>${explicacaoDosMetodos()}</section>
+  <section class="cartao"><header><h2>Três resultados que não se misturam</h2></header><div class="texto"><ul><li><b>Valorização não realizada</b>: quanto as posições abertas valem acima ou abaixo do custo. Muda todo dia.</li><li><b>Resultado realizado</b>: ganho ou perda das vendas já feitas.</li><li><b>Proventos recebidos</b>: dividendos, JCP e rendimentos que já caíram na conta, líquidos de imposto. Anunciados e estimados ficam fora.</li></ul></div></section>
+  <section class="cartao"><header><h2>O que o Prumo não faz</h2></header><div class="texto"><p>Não calcula imposto a pagar, não faz recomendação de investimento e não acompanha renda fixa, Tesouro, opções nem posições vendidas a descoberto. Os números ajudam a acompanhar a carteira e não substituem o informe da corretora.</p></div></section></div>`;

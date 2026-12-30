@@ -1,0 +1,89 @@
+// Junta estado e motor em uma visão pronta para as telas. O resultado é reaproveitado até algo mudar.
+import { estado, mapa, lista, preferencias, demo } from './estado.js';
+import { hoje, pregao, diasEntre, fimDoAnoAnterior, fimDoMesAnterior, somarMeses } from './datas.js';
+import { calcular } from './motor/posicoes.js';
+import { Precos } from './motor/precos.js';
+import { lancamentosDeCaixa, saldoPorMoeda, saldosInformados } from './motor/caixa.js';
+import { perimetroDeTitulos, perimetroComCaixa, periodo } from './motor/rentabilidade.js';
+
+export const filtro = { periodo: 'ano', mercado: '', classe: '', conta: '' };
+export const PERIODOS = { mes: 'Este mês', m3: '3 meses', ano: 'Este ano', a1: '12 meses', inicio: 'Desde o início' };
+export const inicioDoPeriodo = (p, dia) => ({ mes: fimDoMesAnterior(dia), m3: somarMeses(dia, -3), ano: fimDoAnoAnterior(dia), a1: somarMeses(dia, -12), inicio: null })[p];
+
+let memo = {};
+export function visao(f = filtro) {
+  const dia = hoje(), chave = `${estado.revisao}|${dia}|${f.mercado}|${f.classe}|${f.conta}`;
+  if (memo.chave === chave) return memo.v;
+  const operacoes = lista('operacao'), eventos = lista('evento'), proventos = lista('provento'), ativos = mapa('ativo');
+  const precos = new Precos({ series: estado.series, cotacoes: estado.cotacoes, operacoes, eventos });
+  const calc = calcular({ ativos, operacoes, eventos, proventos, ate: dia, cambioEm: (m, d) => precos.cambio(m, d), aceita: f.conta ? r => (r.conta ?? '') === f.conta : undefined });
+  const estados = [...calc.values()].filter(e => (!f.mercado || e.ativo.mercado === f.mercado) && (!f.classe || e.ativo.classe === f.classe));
+  const filtrado = Boolean(f.mercado || f.classe || f.conta);
+
+  const posicoes = estados.filter(e => e.q > 0).map(e => posicao(e, precos, dia));
+  const caixa = calcularCaixa({ f, precos, dia, operacoes, proventos, ativos });
+  const comValor = posicoes.filter(p => p.valorBRL != null), semCotacao = posicoes.filter(p => p.valorBRL == null);
+  const investido = soma(comValor, 'valorBRL'), patrimonio = investido + caixa.totalBRL;
+  for (const p of posicoes) p.parte = p.valorBRL != null && investido ? p.valorBRL / investido : null;
+  posicoes.sort((a, b) => (b.valorBRL ?? -1) - (a.valorBRL ?? -1));
+
+  const controlado = caixa.modo === 'controlado' && !filtrado;
+  const perimetro = controlado ? perimetroComCaixa(estados, precos, dia, caixa.lancamentos) : perimetroDeTitulos(estados, precos, dia);
+  const v = {
+    dia, filtrado, precos, calc, estados, posicoes, semCotacao, caixa, controlado, perimetro, patrimonio, investido,
+    custo: soma(posicoes, 'custoBRL'), naoRealizado: semCotacao.length && !comValor.length ? null : soma(comValor, 'ganhoBRL'), custoComValor: soma(comValor, 'custoBRL'),
+    realizado: soma(estados, 'realizadoBRL'), proventos: soma(estados, 'proventosBRL'), taxas: soma(estados, 'taxasBRL'),
+    alertas: estados.flatMap(e => e.alertas.map(a => ({ ...a, ativo: e.ativo }))), vazio: !operacoes.length && !proventos.length && !lista('caixa').length
+  };
+  memo = { chave, v };
+  return v;
+}
+const soma = (l, c) => l.reduce((s, x) => s + (x[c] ?? 0), 0);
+
+export function posicao(e, precos, dia) {
+  const { ativo, q, pm, pmBRL, custo, custoBRL } = e, cot = precos.atual(ativo.id, dia), fx = precos.cambioAtual(ativo.moeda, dia);
+  const p = { id: ativo.id, ativo, estado: e, q, pm, pmBRL: fin(pmBRL), custo, custoBRL: fin(custoBRL), cot, fx, valor: null, valorBRL: null, ganho: null, ganhoBRL: null };
+  if (cot) {
+    p.preco = cot.valor; p.valor = q * cot.valor; p.ganho = p.valor - custo; p.ganhoPct = custo > 0 ? p.ganho / custo : null;
+    p.difPM = cot.valor - pm; p.difPMPct = pm > 0 ? p.difPM / pm : null;
+    if (fx) {
+      p.valorBRL = p.valor * fx.valor;
+      if (p.custoBRL != null) {
+        p.ganhoBRL = p.valorBRL - custoBRL; p.ganhoBRLPct = custoBRL > 0 ? p.ganhoBRL / custoBRL : null;
+        // Parte do preço: o que o ativo andou na moeda dele. Parte do câmbio: o que a moeda andou sobre o seu custo.
+        p.efeitoPreco = p.ganho * fx.valor; p.efeitoCambio = custo * fx.valor - custoBRL;
+      }
+    }
+  }
+  p.frescor = frescor(cot, ativo, dia);
+  return p;
+}
+const fin = v => (Number.isFinite(v) ? v : null);
+
+/** Diz se a cotação está em dia, atrasada ou faltando. */
+export function frescor(cot, ativo, dia, agora = new Date()) {
+  if (!cot) return { nivel: 'sem', texto: 'Sem cotação' };
+  if (demo()) return { nivel: 'ok', texto: 'Cotação fictícia' };
+  const esperado = pregao(agora, ativo.mercado === 'B3' ? estado.meta.feriados ?? [] : []).data;
+  const folga = ativo.mercado === 'B3' ? 0 : 1; // feriados do exterior não são conhecidos aqui
+  const n = diasEntre(cot.referencia, esperado);
+  if (n > folga) return { nivel: 'atrasada', texto: `Atrasada: preço de ${n} ${n === 1 ? 'dia' : 'dias'} antes do último pregão` };
+  return { nivel: 'ok', texto: 'Em dia com o último pregão' };
+}
+
+function calcularCaixa({ f, precos, dia, operacoes, proventos, ativos }) {
+  const modo = preferencias().modoCaixa, movimentos = lista('caixa').filter(m => !f.conta || (m.conta ?? '') === f.conta);
+  const vazio = { modo, itens: [], totalBRL: 0, lancamentos: [], semCambio: [] };
+  if (f.mercado || f.classe) return vazio;
+  let itens, lancamentos = [];
+  if (modo === 'controlado') {
+    lancamentos = lancamentosDeCaixa({ movimentos, operacoes: f.conta ? operacoes.filter(o => (o.conta ?? '') === f.conta) : operacoes, proventos: f.conta ? proventos.filter(o => (o.conta ?? '') === f.conta) : proventos, ativos });
+    itens = Object.entries(saldoPorMoeda(lancamentos, dia)).filter(([, v]) => Math.abs(v) >= 0.005).map(([moeda, valor]) => ({ moeda, valor }));
+  } else itens = saldosInformados(movimentos, dia).map(m => ({ moeda: m.moeda, valor: m.valor, conta: m.conta, data: m.data }));
+  for (const i of itens) { const fx = precos.cambioAtual(i.moeda, dia); i.brl = fx ? i.valor * fx.valor : null; }
+  return { modo, itens, lancamentos, totalBRL: soma(itens, 'brl'), semCambio: itens.filter(i => i.brl == null) };
+}
+
+export const calcularPeriodo = (v, p) => periodo(v.perimetro, inicioDoPeriodo(p, v.dia), v.dia, v.dia);
+export const contas = () => [...new Set([...lista('operacao'), ...lista('provento'), ...lista('caixa')].map(o => o.conta).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+export const nomeDe = id => (id.startsWith('FX:') ? `câmbio ${id.slice(3)}/BRL` : mapa('ativo').get(id)?.ticker ?? id);
