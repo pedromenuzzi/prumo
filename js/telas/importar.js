@@ -1,8 +1,9 @@
 import { html, acoes, aviso, folha, campo, nota, icone, entregar, confirmar, ErroDeCampo } from '../ui.js';
 import * as f from '../formato.js';
-import { estado, mapa, lista, aplicar, demo } from '../estado.js';
+import { estado, mapa, lista, aplicar, salvar, demo, preferencias, gravarMercado } from '../estado.js';
 import { visao } from '../visao.js';
 import { lerArquivo } from '../importar/planilha.js';
+import { cobertura, novidades, compararPosicoes } from '../importar/banco.js';
 import { identificar, propor, proporPluggy, CAMPOS, codigoNoMercado, TIPOS_RENDA } from '../importar/reconhecer.js';
 import { conferir, idDoAtivo } from '../importar/conferir.js';
 import { MERCADOS } from '../motor/alocacao.js';
@@ -14,11 +15,45 @@ export const voltar = '#/operacoes';
 let s = null, fila = [], mostrar = 'todas', limite = 60;
 
 /** Usado também pela busca de proventos: qualquer lista de propostas passa pela mesma conferência. */
-export function abrirConferencia(propostas, { nome, arquivo, falhas = [] }) {
-  s = { nome, arquivo, propostas, falhas }; limite = 60; rever(); mostrar = primeiroGrupo(); location.hash = '#/importar'; acoes.redesenhar();
+export function abrirConferencia(propostas, { nome, arquivo, falhas = [], banco = false }) {
+  s = { nome, arquivo, propostas, falhas, banco }; limite = 60; rever(); mostrar = banco ? 'todas' : primeiroGrupo(); location.hash = '#/importar'; acoes.redesenhar();
 }
-function rever() {
-  conferir(s.propostas, { ativos: mapa('ativo'), operacoes: lista('operacao'), eventos: lista('evento'), proventos: lista('provento'), conhecido: noCatalogo, cambioEm: (m, d) => visao({}).precos.cambio(m, d) });
+const contexto = () => ({ ativos: mapa('ativo'), operacoes: lista('operacao'), eventos: lista('evento'), proventos: lista('provento'), conhecido: noCatalogo, cobertoAte: cobertura([...lista('operacao'), ...lista('provento')]), cambioEm: (m, d) => visao({}).precos.cambio(m, d) });
+function rever() { conferir(s.propostas, contexto()); }
+const porIsin = isin => (isin && estado.meta.catalogo?.itens.find(x => x.isin === isin)?.ticker) || null;
+
+// ——— O que chegou do banco pelo Open Finance ———
+let doBanco = null;
+/** Situação dos dados do banco: { em, novas, fora, posicoes, erro, parado }, ou null se nada chegou. */
+export function situacaoDoBanco() {
+  const b = estado.meta.banco; if (demo() || !b) return null;
+  if (doBanco?.revisao !== estado.revisao) {
+    const v = visao({}), pos = (id, conta) => visao({ conta }).calc.get(id)?.q ?? 0;
+    doBanco = { revisao: estado.revisao, em: b.geradoEm, erro: b.erro, erroEm: b.erroEm, conexoes: b.conexoes ?? [], parado: Boolean(b.sha) && Date.now() - new Date(b.erroEm ?? b.geradoEm) > 4 * 864e5, ...novidades(b, contexto(), porIsin, preferencias().bancoVistos), posicoes: compararPosicoes(b, v.calc, pos, porIsin) };
+  }
+  return doBanco;
+}
+acoes.verDoBanco = ({ v }) => {
+  const b = situacaoDoBanco(); if (!b) return;
+  // Vai tudo para a conferência, menos o outro grupo: é olhando o conjunto que ela sabe o que já está na carteira.
+  const sai = new Set((v === 'novas' ? b.fora : b.novas).map(p => p.dados.externoId)), vistos = new Set(preferencias().bancoVistos), eh = new Set(b[v].map(p => p.dados.externoId));
+  const ps = proporPluggy(estado.meta.banco, porIsin).filter(p => !sai.has(p.dados.externoId)); for (const p of ps) if (vistos.has(p.dados.externoId)) p.manual = false;
+  abrirConferencia(ps.sort((x, y) => eh.has(y.dados.externoId) - eh.has(x.dados.externoId)), { nome: v === 'novas' ? 'Novidades do banco' : 'O que ficou de fora', arquivo: `Open Finance, ${f.dataHora(b.em)}`, banco: true });
+};
+/** Uma diferença que você já conferiu só volta a aparecer se mudar. */
+const marcaDasDiferencas = l => l.map(d => `${d.id}:${d.banco}:${d.carteira}`).sort().join('|');
+acoes.ocultarDiferencas = () => salvar('preferencia', { ...preferencias(), bancoDiferencas: marcaDasDiferencas(situacaoDoBanco().posicoes.diferentes) });
+/** Aviso do Painel: só aparece quando há algo para você fazer. */
+export function avisoDoBanco() {
+  const b = situacaoDoBanco(); if (!b) return '';
+  const quem = [...new Set(b.novas.map(p => p.dados.conta))].join(' e ') || 'O banco', t = [...new Set(b.novas.map(p => p.dados.ticker).filter(Boolean))], p = b.posicoes;
+  const itens = [];
+  if (b.novas.length) itens.push(html`<p><b>${quem}: ${b.novas.length} ${b.novas.length === 1 ? 'lançamento novo' : 'lançamentos novos'}</b>${t.length ? `, de ${t.slice(0, 5).join(', ')}${t.length > 5 ? ' e outros' : ''}` : ''}. <button class="link" data-acao="verDoBanco" data-v="novas">Conferir e adicionar</button></p>`);
+  if (b.erro) itens.push(html`<p><b>A busca automática no banco falhou</b> em ${f.dataHora(b.erroEm)}: ${b.erro}</p>`);
+  else if (b.parado) itens.push(html`<p>O Mac não busca os dados do banco desde ${f.dataHora(b.em)}. <a href="#/ajustes/conexoes">Ver conexão</a></p>`);
+  const difere = !b.novas.length && p.diferentes.length && marcaDasDiferencas(p.diferentes) !== preferencias().bancoDiferencas;
+  if (difere) itens.push(html`<p><b>Quantidade diferente da do banco</b>: ${p.diferentes.slice(0, 4).map(d => `${d.ticker} (banco ${f.quantidade(d.banco)}, carteira ${f.quantidade(d.carteira)})`).join(', ')}. Pode faltar uma operação ou um evento, como um desdobramento. <button class="link" data-acao="ocultarDiferencas">Já conferi</button></p>`);
+  return itens.length ? nota(itens, b.erro || difere ? 'alerta' : undefined) : '';
 }
 /** Vários arquivos de uma vez: a Negociação sempre primeiro, porque os eventos dependem das compras. */
 async function receberVarios(arquivos) {
@@ -36,8 +71,8 @@ async function receber(arquivo) {
   if (r.formato === 'JSON') {
     if (r.json?.formato === 'prumo-backup') { location.hash = '#/ajustes/backup'; return aviso('Este arquivo é um backup: use “Restaurar backup”.'); }
     if (r.json?.formato !== 'prumo-pluggy' || !Array.isArray(r.json.transacoes)) throw new Error('Este JSON não é um arquivo conhecido pelo Prumo.');
-    const porIsin = isin => (isin && estado.meta.catalogo?.itens.find(x => x.isin === isin)?.ticker) || null;
-    return abrirConferencia(proporPluggy(r.json, porIsin), { nome: 'Open Finance (Pluggy)', arquivo: arquivo.name });
+    await gravarMercado({ meta: { banco: r.json } });
+    return abrirConferencia(proporPluggy(r.json, porIsin), { nome: 'Open Finance (Pluggy)', arquivo: arquivo.name, banco: true });
   }
   const abas = r.abas.map(a => ({ ...a, ident: identificar(a.linhas) })).filter(a => a.linhas.length > a.ident.cabecalho + 1);
   if (!abas.length) throw new Error('Não encontrei linhas de dados no arquivo.');
@@ -98,7 +133,7 @@ function conferencia() {
   return html`<div class="pilha">
     <section class="cartao"><p><b>${s.nome}</b><br><span class="mini suave">${s.arquivo} · ${s.propostas.length} linhas</span></p>${s.abas?.length > 1 ? html`<div style="margin-top:12px">${seletorDeAba()}</div>` : ''}
       <p style="margin-top:12px"><b>${marcadas}</b> ${marcadas === 1 ? 'lançamento será gravado' : 'lançamentos serão gravados'}.${dup ? ` ${dup} ${dup === 1 ? 'possível duplicidade ficou desmarcada' : 'possíveis duplicidades ficaram desmarcadas'}.` : ''}${liq ? ` ${liq} ${liq === 1 ? 'liquidação ficou desmarcada' : 'liquidações ficaram desmarcadas'}: importe a Negociação ou marque-as se este for seu único arquivo.` : ''}${conferirAinda ? ` ${conferirAinda} ${conferirAinda === 1 ? 'marcado tem aviso: confira' : 'marcados têm avisos: confira'} antes de gravar.` : ''}${conta('erro') ? ` ${conta('erro')} com erro não ${conta('erro') === 1 ? 'entra' : 'entram'} até ${conta('erro') === 1 ? 'ser corrigida' : 'serem corrigidas'}.` : ''}</p>
-      <div class="linha" style="margin-top:14px"><button class="botao primario" data-acao="gravarImportacao" ${marcadas ? '' : html`disabled`}>Gravar ${marcadas}</button>${s.abas?.[s.aba].ident.tipo === 'generico' ? html`<button class="botao" data-acao="voltarAoMapa">Rever colunas</button>` : ''}<button class="botao" data-acao="recomecarImportacao">Cancelar</button></div></section>
+      <div class="linha" style="margin-top:14px"><button class="botao primario" data-acao="gravarImportacao" ${marcadas ? '' : html`disabled`}>Gravar ${marcadas}</button>${s.abas?.[s.aba].ident.tipo === 'generico' ? html`<button class="botao" data-acao="voltarAoMapa">Rever colunas</button>` : ''}${s.banco && s.propostas.some(p => p.situacao !== 'ignorar' && !p.duplicata && !p.antiga) ? html`<button class="botao" data-acao="dispensarDoBanco">Dispensar todos</button>` : ''}<button class="botao" data-acao="recomecarImportacao">Cancelar</button></div></section>
     ${seguinte()}${saldosDaB3()}
     ${s.falhas?.length ? nota(html`<p>Alguns ativos não foram consultados:</p><ul>${s.falhas.slice(0, 8).map(x => html`<li>${x.texto}</li>`)}</ul>`, 'alerta') : ''}
     <section class="cartao"><header><div class="segmentos" role="group" aria-label="Mostrar">${abas.map(([k, t]) => html`<button data-acao="mostrarPropostas" data-v="${k}" aria-pressed="${String(k === mostrar)}">${t} (${conta(k)})</button>`)}</div>${selecionaveis.length ? html`<label class="marcar mini"><input type="checkbox" data-acao="marcarTodas" ${selecionaveis.every(p => p.incluir) ? html`checked` : ''}> Marcar todas as visíveis</label>` : ''}</header>
@@ -152,6 +187,14 @@ acoes.corrigirProposta = ({ n }) => {
     }
   });
 };
+const dispensar = (quais = () => true) => {
+  const ids = s.propostas.filter(p => !p.incluir && p.situacao !== 'ignorar' && !p.duplicata && !p.antiga && p.dados.externoId && quais(p)).map(p => p.dados.externoId);
+  return ids.length ? [['preferencia', { ...preferencias(), bancoVistos: [...new Set([...preferencias().bancoVistos ?? [], ...ids])] }]] : [];
+};
+acoes.dispensarDoBanco = async () => {
+  for (const p of s.propostas) p.incluir = false;
+  await aplicar({ salvar: dispensar() }); s = null; location.hash = '#/painel'; aviso('Dispensados. Para rever, abra Ajustes › Conexão com B3 e bancos.');
+};
 acoes.gravarImportacao = async (_, el) => {
   const escolhidas = s.propostas.filter(p => p.incluir), dups = escolhidas.filter(p => p.duplicata).length;
   if (dups && !(await confirmar({ titulo: 'Gravar duplicidades?', texto: `${dups} ${dups === 1 ? 'lançamento marcado parece' : 'lançamentos marcados parecem'} repetir algo que já existe. Se foram negócios diferentes, continue.`, sim: 'Gravar mesmo assim', perigo: false }))) return;
@@ -163,6 +206,8 @@ acoes.gravarImportacao = async (_, el) => {
     if (p.substitui) excluir.push(['provento', p.substitui]);
     salvar.push([p.destino, { ...dados, ativoId: id, origem: { ...origem, linha: p.n } }]);
   }
+  // O que você viu e não quis não volta a ser oferecido.
+  if (s.banco) salvar.push(...dispensar(p => p.situacao !== 'erro'));
   await aplicar({ salvar, excluir });
   if (fila.length) {
     [s, ...fila] = fila; aviso(`${escolhidas.length} lançamentos gravados. Agora confira ${s.arquivo}.`);

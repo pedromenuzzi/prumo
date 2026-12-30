@@ -2,7 +2,7 @@ import { html, acoes, icone, aviso } from './ui.js';
 import { estado, assinar, iniciar, demo, lista, retrato, incorporar, gravarMercado } from './estado.js';
 import { ligarGraficos } from './graficos.js';
 import { atualizar } from './atualizar.js';
-import { sincronizar } from './sincronia.js';
+import { sincronizar, receberDoBanco } from './sincronia.js';
 import './formularios.js';
 import * as painel from './telas/painel.js';
 import * as posicoes from './telas/posicoes.js';
@@ -58,9 +58,15 @@ acoes.sincronizarAgora = async () => { const r = await rodarSincronia(); if (r) 
 function rodarSincronia() {
   const c = estado.meta.sincronia; if (!c || demo()) return null;
   return (sincronizando ??= (async () => {
-    try { const r = await sincronizar(c, { retrato, incorporar }); await gravarMercado({ meta: { sincronia: { ...estado.meta.sincronia, em: new Date().toISOString(), erro: undefined } } }); return r; }
+    try { const r = await sincronizar(c, { retrato, incorporar }); await buscarDoBanco(c); await gravarMercado({ meta: { sincronia: { ...estado.meta.sincronia, em: new Date().toISOString(), erro: undefined } } }); return r; }
     catch (e) { await gravarMercado({ meta: { sincronia: { ...estado.meta.sincronia, erro: e.message } } }); throw e; }
   })().finally(() => { sincronizando = null; assinaturaSalva = resumoDosDados(); }));
+}
+/** O Mac deixa os dados do banco, cifrados, no mesmo repositório. Aqui só se lê: o que for novo aparece no Painel para conferir. */
+async function buscarDoBanco(c) {
+  const b = await receberDoBanco(c, estado.meta.banco?.sha); if (!b) return;
+  const { erro, geradoEm, ...resto } = b.pacote;
+  await gravarMercado({ meta: { banco: erro ? { ...estado.meta.banco, sha: b.sha, erro, erroEm: geradoEm } : { ...resto, geradoEm, sha: b.sha } } });
 }
 const sincronizarSe = () => { if (estado.meta.sincronia && navigator.onLine) rodarSincronia()?.catch(e => console.warn(e.message)); };
 /** Muda só quando os lançamentos mudam; preços e chaves não disparam envio. */

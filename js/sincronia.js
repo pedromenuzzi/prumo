@@ -2,7 +2,7 @@
 // O arquivo sobe cifrado: nem o GitHub consegue ler a carteira. O token fica só neste aparelho.
 import { cifrar, decifrar } from './cripto.js';
 
-const ARQUIVO = 'carteira.prumo.json', API = 'https://api.github.com';
+const ARQUIVO = 'carteira.prumo.json', BANCO = 'banco.prumo.json', API = 'https://api.github.com';
 const utf8B64 = t => btoa(unescape(encodeURIComponent(t)));
 
 export class ErroSincronia extends Error {}
@@ -10,7 +10,7 @@ async function pedir(cfg, caminho, opcoes = {}) {
   let r;
   try {
     r = await (cfg.buscar ?? fetch)(`${API}/repos/${cfg.repo}${caminho}`, { ...opcoes, cache: 'no-store', headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${cfg.token}`, 'X-GitHub-Api-Version': '2022-11-28', ...opcoes.headers } });
-  } catch { throw new ErroSincronia('Sem conexão com o GitHub. Seus dados continuam salvos neste aparelho.'); }
+  } catch { throw Object.assign(new ErroSincronia('Sem conexão com o GitHub. Seus dados continuam salvos neste aparelho.'), { rede: true }); }
   if (r.status === 401) throw new ErroSincronia('O GitHub recusou o token. Ele pode ter vencido: gere outro e atualize aqui.');
   if (r.status === 403) throw new ErroSincronia('O token não tem permissão de leitura e escrita (Contents) nesse repositório.');
   return r;
@@ -22,11 +22,12 @@ export async function testar(cfg) {
   if (!r.ok) throw new ErroSincronia(`O GitHub respondeu com erro ${r.status}.`);
   if (!(await r.json()).private) throw new ErroSincronia('Esse repositório é público. Use um repositório privado.');
 }
-async function baixar(cfg) {
-  const r = await pedir(cfg, `/contents/${ARQUIVO}`);
+async function baixar(cfg, arquivo = ARQUIVO, conhecido = null) {
+  const r = await pedir(cfg, `/contents/${arquivo}`);
   if (r.status === 404) return { sha: null, pacote: null };
   if (!r.ok) throw new ErroSincronia(`O GitHub respondeu com erro ${r.status}.`);
   const j = await r.json();
+  if (conhecido && j.sha === conhecido) return { sha: j.sha, pacote: null };
   let conteudo = j.content;
   if (!conteudo) conteudo = (await (await pedir(cfg, `/git/blobs/${j.sha}`)).json()).content; // acima de 1 MB
   return { sha: j.sha, pacote: await decifrar(atob(conteudo.replace(/\s/g, '')), cfg.senha) };
@@ -47,6 +48,22 @@ export async function sincronizar(cfg, { retrato, incorporar }) {
     if (r.status !== 409 && r.status !== 422) throw new ErroSincronia(`O GitHub recusou o envio (erro ${r.status}).`);
   }
   throw new ErroSincronia('Outro aparelho está sincronizando agora. Tente de novo em instantes.');
+}
+/** O que o Mac trouxe do banco, se mudou desde `conhecido`. Devolve { sha, pacote } ou null. */
+export async function receberDoBanco(cfg, conhecido) {
+  const { sha, pacote } = await baixar(cfg, BANCO, conhecido);
+  return pacote ? { sha, pacote } : null;
+}
+/** Usado pela ferramenta do Mac: entrega os dados do banco cifrados com a mesma frase-senha da carteira. */
+export async function enviarDoBanco(cfg, pacote) {
+  await testar(cfg);
+  for (let tentativa = 0; tentativa < 3; tentativa++) {
+    const atual = await pedir(cfg, `/contents/${BANCO}`), sha = atual.ok ? (await atual.json()).sha : null;
+    const r = await pedir(cfg, `/contents/${BANCO}`, { method: 'PUT', body: JSON.stringify({ message: 'Atualiza os dados do banco (cifrados)', content: utf8B64(await cifrar(pacote, cfg.senha)), ...(sha && { sha }) }) });
+    if (r.ok) return;
+    if (r.status !== 409 && r.status !== 422) throw new ErroSincronia(`O GitHub recusou o envio (erro ${r.status}).`);
+  }
+  throw new ErroSincronia('O GitHub recusou o envio três vezes seguidas.');
 }
 /** Compara conteúdos sem depender da ordem nem da hora em que o retrato foi feito. */
 export function impressao(r) {

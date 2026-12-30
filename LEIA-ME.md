@@ -89,22 +89,46 @@ ETFs de renda fixa não vêm no COTAHIST. A rentabilidade é calculada sem eles,
 Verificado em 30/12/2026:
 
 - **B3:** a API da Área do Investidor é contratada por empresas. A partir de janeiro de 2027, há um piso de R$ 500 por mês.
-- **Banco Inter:** o portal de desenvolvedores é para empresas e não lista investimentos.
-- **Open Finance pela Pluggy:** é o caminho autorizado para uma pessoa ler os próprios dados. Depende de você criar a conta e autorizar o Inter. **Ainda não foi testado com uma conta real.**
+- **Banco Inter, direto:** o portal de desenvolvedores é para empresas e não lista investimentos.
+- **Banco Inter, pelo Open Finance:** o caminho autorizado é o [Pluggy Passport](https://passport.pluggy.ai), gratuito para ler os próprios dados. Cobre ações, FIIs, ETFs, BDRs e Tesouro. **Ainda não foi testado com uma conta real.**
 
-Para usar a Pluggy, crie a conta em <https://passport.pluggy.ai>, autorize o banco e guarde as chaves nas Chaves do macOS:
+Antes de ligar, saiba quem vê o quê:
+
+- **A Pluggy** recebe e guarda os dados que você autorizar no Inter. A autorização costuma incluir também conta, cartão, empréstimos e cadastro, e a chave gerada dá acesso de leitura a tudo isso.
+- **A ferramenta do Prumo** só consulta investimentos. As chaves ficam nas Chaves do Mac.
+- **O GitHub** guarda um arquivo cifrado, se você ligar a busca automática.
+
+Você cancela quando quiser, no app do Inter ou no Passport.
+
+### 1. Ligar o Inter
+
+1. Em <https://passport.pluggy.ai>, crie a conta e conecte o Inter na Carteira.
+2. Em **Acesso via API**, selecione o Inter e toque em **Criar acesso**. O Client Secret só aparece uma vez.
+3. Na pasta do Prumo, guarde as chaves. A ferramenta testa a conexão na hora:
 
 ```bash
 node ferramentas/pluggy.mjs configurar
 ```
 
-Depois gere o arquivo, que vai para a pasta Downloads, e importe no Prumo:
+4. Gere o arquivo, que vai para a pasta Downloads, e abra em **Importar**:
 
 ```bash
 node ferramentas/pluggy.mjs
 ```
 
-A chave vence a cada 180 dias. Para apagá-la deste Mac, use `node ferramentas/pluggy.mjs esquecer`.
+### 2. Deixar automático
+
+Ligue antes a sincronização em **Ajustes › Notebook e iPhone** e use os mesmos dados aqui:
+
+```bash
+node ferramentas/pluggy.mjs automatico
+```
+
+O Mac passa a buscar todo dia às 9h40, ou quando acordar, e entrega os dados cifrados no seu repositório privado. O que for novo aparece no Painel, para você conferir. Nada entra na carteira sozinho.
+
+- `node ferramentas/pluggy.mjs desligar` para a busca diária.
+- `node ferramentas/pluggy.mjs esquecer` também apaga as chaves deste Mac.
+- A chave da Pluggy vence a cada 180 dias.
 
 ## Limitações
 

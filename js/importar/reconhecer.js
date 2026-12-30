@@ -249,29 +249,46 @@ function generico(p, _, { num, dia, celulas, mapa }) {
   });
 }
 
-/** Arquivo gerado por ferramentas/pluggy.mjs (Open Finance, no seu computador). */
+/** Título do Tesouro a partir do que o banco informa: nome por extenso, sigla antiga (LFT, NTN-B…) ou só indexador e vencimento. */
+export function tituloDoBanco({ nome, vencimento, indexador }) {
+  const n = semAcento(String(nome ?? '')).toUpperCase(), ano = vencimento?.slice(0, 4) ?? n.match(/20\d\d/)?.[0]; if (!ano) return null;
+  const semData = n.replace(/\d{1,4}[/.-]\d{1,2}[/.-]\d{1,4}/g, ' ').replace(/20\d\d/g, ' ').trim(), direto = lerTitulo(`${semData.replace(/^(TESOURO )?DIRETO /, '')} ${vencimento && !/RENDA|EDUCA/.test(n) ? ano : n.match(/20\d\d/)?.[0] ?? ano}`);
+  if (direto) return direto;
+  const familia = /SELIC|\bLFT\b/.test(n) ? 'Selic' : /NTN-?B1|RENDA|EDUCA/.test(n) ? null : /NTN-?B PRINC/.test(n) ? 'IPCA+' : /NTN-?B\b/.test(n) ? 'IPCA+ Juros' : /NTN-?F/.test(n) ? 'Prefixado Juros' : /NTN-?C/.test(n) ? 'IGPM+ Juros' : /\bLTN\b/.test(n) ? 'Prefixado' : indexador === 'SELIC' ? 'Selic' : null;
+  return familia && lerTitulo(`${familia} ${ano}`);
+}
+/** Ativo de uma posição ou movimento do banco: { ticker, mercado } ou null. */
+export function ativoDoBanco(x, porIsin) {
+  if ((x.classe ?? x.tipo) === 'FIXED_INCOME') { const t = tituloDoBanco(x); return t && { ticker: t.ticker, mercado: 'TD' }; }
+  const t = normalizarTicker(x.codigo), ticker = TICKER.test(t) ? t : porIsin(x.isin);
+  return ticker ? { ticker, mercado: 'B3' } : null;
+}
+export const contaDoBanco = nome => nomeDaCorretora(nome).replace(/^banco (?!d[aeo] )/i, '') || 'Open Finance';
+
+/** Dados trazidos por ferramentas/pluggy.mjs (Open Finance). `banco: true` liga a comparação por dia com o que já está na carteira. */
 export function proporPluggy(json, porIsin) {
   return json.transacoes.map((t, i) => {
-    const p = { n: i + 1, destino: null, dados: {}, erros: [], avisos: [], original: `${t.tipo} · ${t.codigo ?? t.nome} · ${t.data} · ${t.quantidade ?? ''} × ${t.valorUnitario ?? ''}` };
-    let ticker = normalizarTicker(t.codigo);
-    if (!TICKER.test(ticker)) ticker = porIsin(t.isin) ?? '';
-    if (!ticker) { p.erros.push(`Não foi possível saber o código de “${t.nome}”. Corrija antes de gravar.`); }
-    Object.assign(p.dados, { ticker, mercado: 'B3', conta: nomeDaCorretora(t.instituicao) || 'Open Finance', externoId: t.id });
-    const data = lerData(t.data);
+    const p = { n: i + 1, banco: true, destino: null, dados: {}, erros: [], avisos: [], original: `${t.tipo} · ${t.codigo ?? t.nome} · ${t.data} · ${t.quantidade ?? ''} × ${t.valorUnitario ?? ''}` };
+    const ativo = ativoDoBanco({ ...t, classe: t.classe ?? 'EQUITY' }, porIsin), data = lerData(t.data);
+    if (!ativo) p.erros.push(`Não foi possível saber o código de “${t.nome}”. Corrija antes de gravar.`);
+    Object.assign(p.dados, { ticker: ativo?.ticker ?? '', mercado: ativo?.mercado ?? (t.classe === 'FIXED_INCOME' ? 'TD' : 'B3'), conta: contaDoBanco(t.instituicao), externoId: t.id });
     if (!data) p.erros.push('Data inválida.');
     if (t.tipo === 'BUY' || t.tipo === 'SELL') {
       p.destino = 'operacao';
-      if (!(t.quantidade > 0) || !(t.valorUnitario > 0)) p.erros.push('O banco não informou quantidade ou preço.');
-      Object.assign(p.dados, { tipo: t.tipo === 'BUY' ? 'compra' : 'venda', data, quantidade: t.quantidade, preco: t.valorUnitario, taxas: arred(t.taxas || 0) });
+      const q = t.quantidade, porValor = t.valor > 0 && q > 0 ? t.valor / q : null; let preco = t.valorUnitario;
+      if (porValor && !(Math.abs(preco / porValor - 1) <= 0.01)) { if (preco > 0) p.avisos.push('O preço informado não fecha com o valor total. Usei o total dividido pela quantidade: confira.'); preco = porValor; }
+      if (!(q > 0) || !(preco > 0)) p.erros.push('O banco não informou quantidade ou preço.');
+      if (t.impostoDeRenda > 0 && p.dados.mercado === 'TD') p.avisos.push(`O banco informa R$ ${t.impostoDeRenda.toFixed(2).replace('.', ',')} de imposto de renda, que não entra no cálculo.`);
+      Object.assign(p.dados, { tipo: t.tipo === 'BUY' ? 'compra' : 'venda', data, quantidade: q, preco, taxas: arred(t.taxas || 0) });
     } else if (t.tipo === 'INTEREST' || t.tipo === 'AMORTIZATION') {
       p.destino = 'provento';
       const d = semAcento(t.descricao).toLowerCase();
-      const tipo = t.tipo === 'AMORTIZATION' ? 'amortizacao' : /juros|jcp/.test(d) ? 'jcp' : /dividendo/.test(d) ? 'dividendo' : t.subtipo === 'REAL_ESTATE_FUND' || /rendimento/.test(d) ? 'rendimento' : 'outro';
+      const tipo = t.tipo === 'AMORTIZATION' ? 'amortizacao' : p.dados.mercado === 'TD' ? 'juros' : /juros|jcp/.test(d) ? 'jcp' : /dividendo/.test(d) ? 'dividendo' : t.subtipo === 'REAL_ESTATE_FUND' || /rendimento/.test(d) ? 'rendimento' : 'outro';
       if (tipo === 'outro') p.avisos.push('O banco não disse qual é o tipo do provento. Ajuste se souber.');
       if (!(t.valor > 0)) p.erros.push('O banco não informou o valor.');
-      const liquido = t.valorLiquido > 0 ? t.valorLiquido : t.valor;
+      const liquido = t.valorLiquido > 0 && t.valorLiquido !== t.valor ? t.valorLiquido : t.valor - (t.impostoDeRenda || 0);
       Object.assign(p.dados, { tipo, dataPagamento: data, quantidade: t.quantidade ?? null, valorUnitario: t.valorUnitario ?? null, valorBruto: Math.max(t.valor, liquido), imposto: arred(Math.max(t.valor - liquido, 0)), status: 'recebido' });
-    } else ignorar(p, `Movimento “${t.tipo}” não altera quantidade nem proventos aqui.`);
+    } else ignorar(p, t.tipo === 'TRANSFER' ? 'Transferência de custódia: se as ações vieram de outra corretora que já está na carteira, nada muda.' : `Movimento “${t.tipo}” não altera quantidade nem proventos aqui.`);
     if (p.destino === 'ignorar') p.erros = [];
     return p;
   });

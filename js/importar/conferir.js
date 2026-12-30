@@ -13,9 +13,10 @@ export const idDoAtivo = d => (d.ticker && d.mercado ? `${d.mercado}:${d.ticker}
 
 /**
  * Preenche em cada proposta: ativoId, situacao ('ok' | 'atencao' | 'erro' | 'ignorar'), duplicata, incluir.
+ * @param cobertoAte (conta) => último dia que um extrato da B3 já importado cobre | null
  * @param conhecido (mercado, ticker) => dados de catálogo | null | undefined (undefined = catálogo indisponível)
  */
-export function conferir(propostas, { ativos, operacoes, eventos, proventos, conhecido = () => undefined, cambioEm }) {
+export function conferir(propostas, { ativos, operacoes, eventos, proventos, conhecido = () => undefined, cobertoAte = () => null, cambioEm }) {
   const existentes = new Map(), externos = new Set();
   const contar = k => existentes.set(k, (existentes.get(k) ?? 0) + 1);
   for (const [destino, lista] of [['operacao', operacoes], ['provento', proventos], ['evento', eventos]]) for (const x of lista) { contar(assinatura(destino, x, x.ativoId) + (x.status === 'anunciado' ? '|anunciado' : '')); if (x.externoId) externos.add(x.externoId); }
@@ -30,7 +31,7 @@ export function conferir(propostas, { ativos, operacoes, eventos, proventos, con
   direitosVendidos(propostas, operacoes);
 
   for (const p of propostas) {
-    p.checagens = []; p.falhas = []; p.duplicata = null; p.substitui = null;
+    p.checagens = []; p.falhas = []; p.duplicata = null; p.substitui = null; p.antiga = false;
     if (p.destino === 'ignorar') continue;
     const d = p.dados;
     p.ativoId = idDoAtivo(d);
@@ -48,8 +49,8 @@ export function conferir(propostas, { ativos, operacoes, eventos, proventos, con
     vistas.set(k, noArquivo);
     if (d.externoId && externos.has(d.externoId)) p.duplicata = 'Já importado antes (mesmo identificador do banco).';
     else if ((existentes.get(k) ?? 0) + (d.status === 'anunciado' ? existentes.get(`${k}|anunciado`) ?? 0 : 0) >= noArquivo) p.duplicata = 'Já existe um lançamento idêntico na carteira.';
-    else if (noArquivo > 1) p.duplicata = 'Linha idêntica a outra deste arquivo. Marque se foram dois negócios iguais.';
-    else p.duplicata = parecida(p, { operacoes, proventos });
+    else if (noArquivo > 1 && !p.banco) p.duplicata = 'Linha idêntica a outra deste arquivo. Marque se foram dois negócios iguais.';
+    else if (!p.banco) p.duplicata = parecida(p, { operacoes, proventos });
   }
 
   // Proporção de desdobramentos e bonificações a partir da posição do dia anterior, na ordem cronológica.
@@ -69,12 +70,14 @@ export function conferir(propostas, { ativos, operacoes, eventos, proventos, con
     p.checagens.push(p.dados.tipo === 'bonificacao' ? `Calculado: ${qtdBR(novas)} novas sobre ${qtdBR(q)} em carteira.` : `Calculado pela sua posição: ${qtdBR(q)} viraram ${qtdBR(p.dados.para)}.`);
   }
 
-  if (temCarteira) liquidacoesConhecidas(propostas, operacoes);
+  if (temCarteira) { liquidacoesConhecidas(propostas, operacoes); casarComBanco(propostas, operacoes, proventos); }
+  for (const p of propostas) if (p.banco && !p.duplicata && !p.resolvida && p.destino !== 'ignorar' && (p.dados.data ?? p.dados.dataPagamento) <= (cobertoAte(p.dados.conta) ?? '')) p.antiga = true;
+  for (const p of propostas) if (p.antiga) p.checagens.push('O extrato da B3 que você importou cobre esta data e não mostra este lançamento. Marque só se tiver certeza.');
   trocasDeCodigo(propostas, () => calcular(base()));
 
   for (const p of propostas) {
     p.situacao = p.destino === 'ignorar' || p.resolvida ? 'ignorar' : p.erros.length || p.falhas.length || !p.ativoId ? 'erro' : p.duplicata || p.avisos.length || p.checagens.length ? 'atencao' : 'ok';
-    if (p.manual == null) p.incluir = p.situacao === 'ok' || (p.situacao === 'atencao' && !p.duplicata && !p.liquidacao);
+    if (p.manual == null) p.incluir = p.situacao === 'ok' || (p.situacao === 'atencao' && !p.duplicata && !p.liquidacao && !p.antiga);
     else p.incluir = p.manual && p.situacao !== 'erro' && p.situacao !== 'ignorar';
   }
   // Depois de decidir o que entra, simula a carteira e aponta vendas sem saldo.
@@ -114,6 +117,34 @@ function liquidacoesConhecidas(propostas, operacoes) {
     const motivo = achou ? `Já está na carteira: ${tipo} de ${dataBR(achou)}.` : temAtivo.has(id) && deAluguel ? 'Liquidação ligada a aluguel de ações, sem negócio correspondente.' : null;
     for (const p of l) if (motivo) { p.resolvida = motivo; p.motivo = motivo; p.duplicata = null; } else if (temAtivo.has(id) && !p.duplicata) p.checagens.push('Não encontrei este negócio na carteira. Pode faltar uma operação.');
   }
+}
+
+/**
+ * Casa o que o banco informa com o que já está na carteira, um para um: cada lançamento da carteira explica só um do banco.
+ * O banco pode partir um negócio em vários e usar outra data (no Tesouro, a B3 mostra o dia seguinte ao pedido), então compara o total do dia.
+ */
+function casarComBanco(propostas, operacoes, proventos) {
+  const juntar = (lista, id) => { const m = new Map(); for (const x of lista) { const d = x.dados ?? x, k = `${id(x)}|${d.tipo}|${d.data}`, g = m.get(k) ?? m.set(k, { id: id(x), tipo: d.tipo, data: d.data, q: 0, v: 0, itens: [] }).get(k); g.q += d.quantidade; g.v += d.quantidade * d.preco; g.itens.push(x); } return [...m.values()]; };
+  const valida = p => p.ativoId && !p.erros.length && !p.falhas.length, doBanco = propostas.filter(p => p.banco && valida(p)), idsDoBanco = new Set(doBanco.map(p => p.dados.externoId));
+  const pendentes = juntar(doBanco.filter(p => p.destino === 'operacao' && !/identificador/.test(p.duplicata ?? '')), p => p.ativoId), livres = new Set(juntar(operacoes.filter(o => !idsDoBanco.has(o.externoId)), o => o.ativoId));
+  const mesmo = (a, b) => a.id === b.id && a.tipo === b.tipo && Math.abs(a.q - b.q) < 1e-6, resta = new Set(pendentes);
+  const casar = (g, o) => { livres.delete(o); resta.delete(g); for (const p of g.itens) { p.resolvida = p.motivo = `Já está na carteira: ${g.tipo} de ${dataBR(o.data)}.`; p.duplicata = null; } };
+  for (const g of pendentes) { const o = [...livres].find(o => o.data === g.data && mesmo(g, o)); if (o) casar(g, o); }
+  for (const g of [...resta].sort((a, b) => (a.data < b.data ? -1 : 1))) {
+    const perto = [...livres].filter(o => mesmo(g, o) && diasEntre(o.data, g.data) <= 5 && diasEntre(g.data, o.data) <= 5 && Math.abs(o.v / g.v - 1) <= 0.02).sort((a, b) => Math.abs(diasEntre(a.data, g.data)) - Math.abs(diasEntre(b.data, g.data)))[0];
+    if (perto) { casar(g, perto); continue; }
+    const noDia = [...livres].find(o => o.id === g.id && o.tipo === g.tipo && o.data === g.data);
+    if (noDia) for (const p of g.itens) if (!p.duplicata) p.checagens.push(`Neste dia a carteira já tem ${g.tipo} de ${qtdBR(noDia.q)}, e o banco mostra ${qtdBR(g.q)}. Confira se não é a mesma.`);
+  }
+  const usados = new Set();
+  for (const p of doBanco) if (p.destino === 'provento' && !/identificador/.test(p.duplicata ?? '')) {
+    p.duplicata = null; const livresP = proventos.filter(x => !usados.has(x.id) && !idsDoBanco.has(x.externoId)), antes = p.checagens.length;
+    p.duplicata = parecida(p, { operacoes: [], proventos: livresP, aoAchar: x => usados.add(x.id) });
+    if (p.duplicata) { p.resolvida = p.motivo = `Já está na carteira. ${p.duplicata}`; p.duplicata = null; p.checagens.length = antes; }
+  }
+  // Ao contrário: o extrato da B3 traz, somado, um negócio que já veio do banco.
+  const vindas = juntar(operacoes.filter(o => o.externoId), o => o.ativoId);
+  for (const g of juntar(propostas.filter(p => !p.banco && !p.liquidacao && p.destino === 'operacao' && valida(p) && !p.duplicata), p => p.ativoId)) if (vindas.some(o => o.data === g.data && mesmo(g, o))) for (const p of g.itens) p.duplicata = 'O banco já trouxe este negócio, pelo Open Finance.';
 }
 
 /** Se a B3 passa a mostrar um código novo, com o nome da mesma empresa e a mesma quantidade, o papel trocou de código. */
@@ -156,10 +187,10 @@ function compararSaldos(propostas, simulada) {
   }
 }
 
-const usavel = (p, destino) => p.destino === destino && p.ativoId && !p.erros.length && !p.falhas.length && !p.duplicata && p.manual !== false && !(p.liquidacao && p.manual == null);
+const usavel = (p, destino) => p.destino === destino && p.ativoId && !p.erros.length && !p.falhas.length && !p.duplicata && p.manual !== false && !((p.liquidacao || p.antiga) && p.manual == null);
 const registro = p => ({ ...p.dados, id: `proposta-${p.n}`, ativoId: p.ativoId });
 
-function parecida(p, { operacoes, proventos }) {
+function parecida(p, { operacoes, proventos, aoAchar = () => {} }) {
   const d = p.dados;
   if (p.destino === 'operacao') {
     const o = operacoes.find(x => x.ativoId === p.ativoId && x.tipo === d.tipo && Math.abs(x.quantidade - d.quantidade) < 1e-6 && Math.abs(diasEntre(x.data, d.data)) <= 5 && Math.abs(x.preco / d.preco - 1) < 0.01);
@@ -168,6 +199,7 @@ function parecida(p, { operacoes, proventos }) {
   if (p.destino === 'provento') {
     const liquido = x => x.valorBruto - (x.imposto || 0), v = liquido(d);
     const o = proventos.find(x => x.ativoId === p.ativoId && (x.tipo === d.tipo || x.tipo === 'outro' || d.tipo === 'outro') && x.dataPagamento && Math.abs(diasEntre(x.dataPagamento, d.dataPagamento)) <= 5 && Math.abs(liquido(x) - v) <= Math.max(0.05, v * 0.01));
+    if (o) aoAchar(o);
     if (o?.status === 'anunciado' && d.status === 'recebido') { p.substitui = o.id; p.checagens.push(`Confirma o provento anunciado para ${dataBR(o.dataPagamento)}, que será substituído por este.`); return null; }
     if (o) return `Parecido com o provento ${o.status} de ${dataBR(o.dataPagamento)}.`;
   }
