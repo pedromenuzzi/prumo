@@ -1,7 +1,7 @@
 import { html, acoes, cls, nota, icone } from '../ui.js';
 import { estado, lista, demo } from '../estado.js';
 import { filtro, PERIODOS, contas, nomeDe } from '../visao.js';
-import { CLASSES, MERCADOS } from '../motor/alocacao.js';
+import { CLASSES, MERCADOS, grupoDe } from '../motor/alocacao.js';
 import { FONTES } from '../motor/precos.js';
 import * as f from '../formato.js';
 
@@ -10,9 +10,9 @@ export function filtros({ periodo = true } = {}) {
   const usados = t => [...new Set(lista('ativo').map(a => a[t]))];
   const sel = (nome, rotulo, opcoes, padrao = '') => html`<label><span class="so-leitor">${rotulo}</span><select data-acao="filtrar" name="${nome}" class="${filtro[nome] !== padrao ? 'ativo' : ''}">${opcoes.map(([v, t]) => html`<option value="${v}" ${v === filtro[nome] ? html`selected` : ''}>${t}</option>`)}</select></label>`;
   return html`<div class="filtros" role="group" aria-label="Filtros">
-    ${periodo ? sel('periodo', 'Período', Object.entries(PERIODOS), 'ano') : ''}
+    ${periodo ? sel('periodo', 'Período', Object.entries(PERIODOS), 'a1') : ''}
     ${sel('mercado', 'Mercado', [['', 'Todos os mercados'], ...usados('mercado').map(m => [m, MERCADOS[m]])])}
-    ${sel('classe', 'Classe', [['', 'Todas as classes'], ...usados('classe').map(c => [c, CLASSES[c]])])}
+    ${sel('classe', 'Classe', [['', 'Todas as classes'], ...[...new Set(usados('classe').map(grupoDe))].map(c => [c, CLASSES[c]])])}
     ${sel('conta', 'Corretora', [['', 'Todas as corretoras'], ...contas().map(c => [c, c])])}
     ${filtro.mercado || filtro.classe || filtro.conta ? html`<button class="botao pequeno" data-acao="limparFiltros">Limpar</button>` : ''}</div>`;
 }
@@ -21,6 +21,14 @@ acoes.limparFiltros = () => { Object.assign(filtro, { mercado: '', classe: '', c
 
 export const variacao = (v, texto) => html`<span class="${cls(v)}">${texto ?? f.pct(v, { sinal: true })}</span>`;
 export const bloco = (rotulo, valor, { sub, cor, subCor } = {}) => html`<div class="bloco"><dt>${rotulo}</dt><dd class="${cor == null ? '' : cls(cor)}">${valor}${sub ? html`<small class="${subCor == null ? '' : cls(subCor)}">${sub}</small>` : ''}</dd></div>`;
+
+/** Quadro de resumo: um número grande e, embaixo, de onde ele vem. */
+export const quadro = (titulo, valor, { cor, itens = [], extra = '', obs } = {}) => html`<article class="quadro"><h2>${titulo}${obs ? html` <small>${obs}</small>` : ''}</h2>${valor == null ? '' : html`<p class="grande ${cor == null ? '' : cls(cor)}">${valor}</p>`}${extra}${itens.length ? html`<dl>${itens.map(([r, x, c]) => html`<div><dt>${r}</dt><dd class="${c == null ? '' : cls(c)}">${x}</dd></div>`)}</dl>` : ''}</article>`;
+/** Variação em destaque. `cheia` é a versão colorida, usada para a rentabilidade. */
+export const pilula = (v, { cheia = false, texto } = {}) => (v == null ? html`<span class="suave">—</span>` : html`<span class="pilula ${cheia ? 'cheia' : ''} ${cls(v)}">${texto ?? f.pct(v, { sinal: cheia })}</span>`);
+/** Anos nas linhas e meses nas colunas. `extras` são as colunas finais: [título, valor da linha]. */
+export const tabelaAnual = (linhas, formato, extras, cor = () => '') => html`<div class="rolagem"><table class="anual"><thead><tr><th scope="col">Ano</th>${f.NOMES_MES.map(m => html`<th scope="col" class="d">${m}</th>`)}${extras.map(([t]) => html`<th scope="col" class="d">${t}</th>`)}</tr></thead><tbody>${linhas.map(l => html`<tr><td>${l.ano}</td>${l.meses.map(x => html`<td class="d ${cor(x)}">${x == null ? html`<span class="suave">–</span>` : formato(x)}</td>`)}${extras.map(([, de]) => html`<td class="d soma">${de(l) == null ? '–' : formato(de(l))}</td>`)}</tr>`)}</tbody></table></div>`;
+export const segmentos = (acao, atual, opcoes, rotulo) => html`<div class="segmentos" role="group" aria-label="${rotulo}">${opcoes.map(([k, t]) => html`<button data-acao="${acao}" data-v="${k}" aria-pressed="${String(k === atual)}">${t}</button>`)}</div>`;
 
 export const barras = (itens, { formato = x => f.pct(x.parte, { casas: 1 }), max = Math.max(...itens.map(i => i.parte)), neutras = [] } = {}) => html`<div class="barras">${itens.map(i => html`<div class="barra ${neutras.includes(i.nome) ? 'neutra' : ''}"><div class="rot"><span>${i.nome}</span><span class="num nowrap">${formato(i)}</span></div><div class="trilho"><div class="cheio" style="width:${(max > 0 ? Math.max(0, i.parte / max) * 100 : 0).toFixed(2)}%"></div></div></div>`)}</div>`;
 

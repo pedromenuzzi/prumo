@@ -3,6 +3,12 @@ import { buscarJson } from './rede.js';
 
 export const MOEDAS = { BRL: 'Real', USD: 'Dólar americano', EUR: 'Euro', GBP: 'Libra esterlina', CAD: 'Dólar canadense', AUD: 'Dólar australiano', CHF: 'Franco suíço', JPY: 'Iene', DKK: 'Coroa dinamarquesa', NOK: 'Coroa norueguesa', SEK: 'Coroa sueca' };
 const us = d => `${d.slice(5, 7)}-${d.slice(8, 10)}-${d.slice(0, 4)}`;
+/** Séries do SGS: 12 é o CDI de cada dia útil (% ao dia); 433 é o IPCA do mês (%). */
+export async function serieDoBC(codigo, de, ate) {
+  const br = d => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`, j = await buscarJson(`https://api.bcb.gov.br/dados/serie/bcdata.sgs.${codigo}/dados?formato=json&dataInicial=${br(de)}&dataFinal=${br(ate)}`, { nome: 'o Banco Central', espera: 40000 }), pontos = {};
+  for (const x of Array.isArray(j) ? j : []) { const v = Number(x.valor), [d, m, a] = String(x.data).split('/'); if (Number.isFinite(v) && a?.length === 4) pontos[`${a}-${m}-${d}`] = [v, 'bcb', 0]; }
+  return pontos;
+}
 export async function ptax(moeda, de, ate) {
   const url = `https://olinda.bcb.gov.br/olinda/servico/PTAX/versao/v1/odata/CotacaoMoedaPeriodo(moeda=@m,dataInicial=@i,dataFinalCotacao=@f)?@m='${moeda}'&@i='${us(de)}'&@f='${us(ate)}'&$filter=contains(tipoBoletim,'Fechamento')&$select=cotacaoVenda,dataHoraCotacao&$format=json`;
   const j = await buscarJson(url, { nome: 'o Banco Central', espera: 40000 }), pontos = {};

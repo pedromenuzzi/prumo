@@ -4,6 +4,7 @@ import { estado, mapa, lista, salvar, retrato, incorporar, validarRetrato, apaga
 import { hoje } from '../datas.js';
 import { visao } from '../visao.js';
 import { chaves, atualizar, buscarHistorico } from '../atualizar.js';
+import { REFERENCIAS } from '../motor/indices.js';
 import { lerCotahist } from '../fontes/cotahist.js';
 import { LIVRES } from '../fontes/brapi.js';
 import { FONTES } from '../motor/precos.js';
@@ -48,6 +49,7 @@ function fontes() {
       <div class="linha" style="margin-top:14px"><button class="botao" data-acao="editarChave" data-qual="brapi">${c.brapi ? 'Trocar token' : 'Informar token da brapi'}</button>${c.brapi ? html`<button class="link" data-acao="removerChave" data-qual="brapi">Remover</button>` : ''}</div></section>
     <section class="cartao"><header><h2>Ativos do exterior</h2><span class="selo ${c.td ? 'ok' : 'atencao'}">${c.td ? 'chave informada' : 'precisa de chave'}</span></header><div class="texto"><p>Vêm da <b>Twelve Data</b>. O plano gratuito é para uso pessoal, com 8 consultas por minuto e 800 por dia, e cobre ações e ETFs dos Estados Unidos. Sem a chave, você pode informar o preço à mão na página do ativo.</p></div><div class="linha" style="margin-top:14px"><button class="botao" data-acao="editarChave" data-qual="td">${c.td ? 'Trocar chave' : 'Informar chave da Twelve Data'}</button>${c.td ? html`<button class="link" data-acao="removerChave" data-qual="td">Remover</button>` : ''}</div></section>
     <section class="cartao"><header><h2>Câmbio</h2><span class="selo ok">funcionando</span></header><p>PTAX de venda, boletim de fechamento, direto do <b>Banco Central</b>. Fonte oficial, sem cadastro.</p></section>
+    <section class="cartao"><header><h2>Índices</h2><span class="selo ok">funcionando</span></header><p>CDI e IPCA vêm do <b>Banco Central</b>. Para Ibovespa, small caps, dividendos e S&P 500, o Prumo usa o preço dos ETFs BOVA11, SMAL11, DIVO11 e IVVB11, que seguem esses índices e cobram uma pequena taxa. O passado deles vem do arquivo da B3.</p></section>
     ${estado.meta.atualizacao?.falhas?.length ? nota(html`<p><b>Na última atualização:</b></p><ul>${estado.meta.atualizacao.falhas.map(x => html`<li>${x.texto}</li>`)}</ul>`, 'alerta') : ''}
     <p class="mini suave">As chaves ficam só neste aparelho. Elas não entram no backup nem na sincronização.</p></div>`;
 }
@@ -74,9 +76,9 @@ acoes.importarPrecos = async (_, el) => {
     for (const [i, arq] of arquivos.entries()) {
       barra.setAttribute('aria-label', `Lendo ${arq.name}`);
       try {
-        const { pontos, de, ate } = await lerPrecos(arq, x => { barra.value = (i + x) / arquivos.length; }), k = Object.values(pontos).reduce((s, x) => s + Object.keys(x).length, 0);
+        const { pontos, de, ate } = await lerPrecos(arq, x => { barra.value = (i + x) / arquivos.length; }), meus = Object.entries(pontos).filter(([id]) => mapa('ativo').has(id)), k = meus.reduce((s, [, x]) => s + Object.keys(x).length, 0);
         if (!k) { vazios.push(de ? `${arq.name} cobre ${f.data(de)} a ${f.data(ate)}, mas não tem nenhum dos seus ativos.` : `${arq.name}: nenhuma linha corresponde aos seus ativos.`); continue; }
-        await gravarMercado({ series: pontos }); n += k; for (const id of Object.keys(pontos)) ativos.add(id);
+        await gravarMercado({ series: pontos }); n += k; for (const [id] of meus) ativos.add(id);
       } catch (e) { falhas.push(arquivos.length > 1 ? `${arq.name}: ${e.message}` : e.message); }
     }
   } finally { barra.hidden = true; }
@@ -91,7 +93,7 @@ async function lerPrecos(arq, progresso) {
   if (/\.(zip|txt)$/i.test(arq.name)) {
     const daB3 = lista('ativo').filter(a => a.mercado === 'B3');
     if (!daB3.length) throw new Error('Cadastre suas operações antes: o Prumo lê só os preços dos seus ativos.');
-    const r = await lerCotahist(arq, new Set(daB3.map(a => a.ticker)), progresso);
+    const r = await lerCotahist(arq, new Set([...daB3.map(a => a.ticker), ...REFERENCIAS]), progresso);
     return { pontos: Object.fromEntries(Object.entries(r.pontos).map(([t, p]) => [`B3:${t}`, p])), de: r.de, ate: r.ate };
   }
   const { abas } = await lerArquivo(arq), { linhas } = abas[0], id = identificar(linhas), m = id.mapa ?? {};

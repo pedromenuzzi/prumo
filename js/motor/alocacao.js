@@ -2,11 +2,13 @@ export const CLASSES = {
   acao: 'Ações', unit: 'Units', fii: 'FIIs', etf: 'ETFs', bdr: 'BDRs', fiagro: 'Fiagros', fiinfra: 'FI-Infra',
   acao_ext: 'Ações no exterior', etf_ext: 'ETFs no exterior', reit: 'REITs', outro: 'Outros'
 };
+/** Units são pacotes de ações: nas telas e nos filtros, contam como ações. */
+export const grupoDe = classe => (classe === 'unit' ? 'acao' : classe);
 export const MERCADOS = { B3: 'Brasil (B3)', EUA: 'Estados Unidos', OUTRO: 'Outro mercado' };
 export const SEM_DADO = 'Não informado';
 
 const DIMENSOES = {
-  classe: p => CLASSES[p.ativo.classe] ?? 'Outros', ativo: p => p.ativo.ticker, setor: p => p.ativo.setor || SEM_DADO,
+  classe: p => CLASSES[grupoDe(p.ativo.classe)] ?? 'Outros', ativo: p => p.ativo.ticker, setor: p => p.ativo.setor || SEM_DADO,
   pais: p => p.ativo.pais || SEM_DADO, moeda: p => p.ativo.moeda
 };
 

@@ -117,6 +117,30 @@ export function semOsQueFaltam({ estados, precos, hoje, trocas = [] }, S, E, fal
   return parte > limite ? null : { ...r, fora: estados.filter(e => fora.has(e.id)).map(e => e.id), parte, estados: dentro };
 }
 
+/** Retorno acumulado, ponderado pelo tempo, em cada data da lista (a primeira é a base, 0%). Encadeia trecho a trecho. */
+export function acumulada(per, datas, hoje) {
+  let k = 1; const saida = [0];
+  for (let i = 1; i < datas.length; i++) {
+    const r = periodo(per, datas[i - 1], datas[i], hoje);
+    if (k != null && r) k = r.twr.valor == null ? (r.twr.faltando.length ? null : k) : k * (1 + r.twr.valor);
+    saida.push(k == null ? null : k - 1);
+  }
+  return saida;
+}
+
+/** Quanto foi aplicado e quanto isso vale a mais ou a menos numa data. Ativo sem fechamento entra pelo custo, sem ganho, e é nomeado. */
+export function composicaoEm(estados, precos, data, atual = false) {
+  let custo = 0, ganho = 0, custoSemPreco = 0; const semPreco = [];
+  for (const e of estados) {
+    const x = situacaoEm(e, data); if (Math.abs(x.q) < ZERO) continue;
+    const p = atual ? precos.atual(e.id, data) : precos.em(e.id, data), fx = atual ? precos.cambioAtual(e.ativo.moeda, data) : precos.cambio(e.ativo.moeda, data);
+    if (!Number.isFinite(x.custoBRL)) { semPreco.push(e.id); continue; }
+    custo += x.custoBRL;
+    if (p && fx) ganho += x.q * p.valor * fx.valor - x.custoBRL; else { semPreco.push(e.id); custoSemPreco += Math.abs(x.custoBRL); }
+  }
+  return { custo, ganho, semPreco, valido: !semPreco.length || custoSemPreco <= custo / 2 };
+}
+
 function ponderadaPeloTempo(per, S, E, dias, vIni, vFim) {
   const faltando = new Map();
   const anotar = v => { for (const x of v.faltando) faltando.set(`${x.id}|${x.data}`, x); return v.valor; };

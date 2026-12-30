@@ -243,3 +243,12 @@ test('nome da corretora fica curto e igual ao digitado', () => {
   const casos = { [INST]: 'Inter', [OUTRA]: 'XP Investimentos', 'ITAU UNIBANCO S.A.': 'Itau Unibanco', 'BTG PACTUAL CTVM S.A.': 'BTG Pactual', 'CLEAR CORRETORA - GRUPO XP': 'Clear', 'Inter': 'Inter', '': '' };
   for (const [de, para] of Object.entries(casos)) assert.equal(nomeDaCorretora(de), para);
 });
+
+test('proventos a receber entram como anunciados; sem data, pedem correção', () => {
+  const l = [['Produto', 'Tipo', 'Tipo de Evento', 'Previsão de pagamento', 'Instituição', 'Quantidade', 'Preço unitário', 'Valor líquido'],
+    ['AAAA3 - EMPRESA A', 'ON', 'Dividendo', '15/03/2027', INST, 100, 0.5, 50], ['AAAA3 - EMPRESA A', 'ON', 'Juros Sobre Capital Próprio', '-', INST, 100, 0.2, 16.5], ['Total', '', '', '', '', '', '', 66.5]];
+  const ps = mov2(l); assert.equal(identificar(l).tipo, 'provisionados');
+  assert.deepEqual([ps[0].dados.status, ps[0].dados.dataPagamento, ps[0].dados.valorBruto, ps[0].erros], ['anunciado', '2027-03-15', 50, []]);
+  assert.match(ps[1].erros.join(), /ainda não informou a data/);
+});
+const mov2 = l => propor(l, identificar(l));

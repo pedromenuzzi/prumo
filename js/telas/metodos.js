@@ -18,6 +18,9 @@ export const montar = () => html`<div class="pilha">
       <li><b>Bonificação</b>: as ações novas entram pelo custo atribuído que a empresa divulga. Sem esse valor, entram com custo zero.</li>
       <li><b>Amortização</b>: é devolução de capital. Reduz o custo e não conta como renda.</li>
       <li><b>Troca de código ou incorporação</b>: o custo inteiro passa para o novo código, na proporção informada.</li>
+      <li><b>Rentabilidade de cada posição</b>: valorização mais os proventos recebidos desde que a posição atual foi aberta, sobre o custo, em reais. Em posições vendidas em parte, os proventos das ações já vendidas também contam.</li>
+      <li><b>Lucro total</b>: valorização do que você tem, resultado das vendas, proventos e bonificações, desde o início.</li>
+      <li><b>CDI</b>: soma, dia a dia, a taxa publicada pelo Banco Central. <b>IPCA</b>: só meses inteiros.</li>
       <li><b>Direitos de subscrição</b>: entram com custo zero quando você os vende. Se não vender, vencem sem mudar nada.</li>
       <li><b>Venda a descoberto</b>: com o evento registrado, a posição fica negativa pelo valor recebido, e a recompra realiza a diferença. Sem ele, vender mais do que se tem é tratado como erro.</li>
       <li><b>Frações</b>: a sobra de um evento continua na posição até você registrar a venda do leilão.</li>

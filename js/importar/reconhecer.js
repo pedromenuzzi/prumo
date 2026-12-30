@@ -8,6 +8,7 @@ export const LAYOUTS = {
   negociacao: { nome: 'B3 · Negociação', exige: ['codigodenegociacao', 'datadonegocio', 'quantidade', 'preco'] },
   movimentacao: { nome: 'B3 · Movimentação', exige: ['entradasaida', 'data', 'movimentacao', 'produto', 'quantidade'] },
   proventos: { nome: 'B3 · Proventos recebidos', exige: ['produto', 'pagamento', 'tipodeevento'] },
+  provisionados: { nome: 'B3 · Proventos a receber', exige: ['produto', 'previsaodepagamento', 'tipodeevento'] },
   modelo: { nome: 'Modelo do Prumo', exige: ['tipo', 'ativo', 'data', 'quantidade', 'preco', 'situacao'] }
 };
 
@@ -65,7 +66,7 @@ export function propor(linhas, ident, { mapa = ident.mapa, decimal = 'auto' } = 
   const corpo = linhas.slice(ident.cabecalho + 1).map((celulas, i) => ({ celulas, n: ident.cabecalho + 2 + i })).filter(l => l.celulas.some(c => c !== '' && c != null));
   const col = nome => cab.indexOf(nome);
   const parentes = ident.tipo === 'movimentacao' ? codigosPorEmpresa(corpo.map(l => l.celulas[col('produto')])) : null;
-  const fn = { negociacao, movimentacao, proventos: proventosRecebidos, modelo, generico }[ident.tipo];
+  const fn = { negociacao, movimentacao, proventos: proventosRecebidos, provisionados: (p, pegar, x) => proventosRecebidos(p, pegar, x, true), modelo, generico }[ident.tipo];
   return corpo.map(l => {
     const p = { n: l.n, destino: null, dados: {}, erros: [], avisos: [], original: l.celulas.filter(c => c !== '').join(' · ') };
     const pegar = nome => l.celulas[col(nome)] ?? '';
@@ -177,7 +178,7 @@ function movimentacao(p, pegar, { num, dia, parentes }) {
   ignorar(p, `“${pegar('movimentacao')}” não altera posição nem proventos.`);
 }
 
-function proventosRecebidos(p, pegar, { dia }) {
+function proventosRecebidos(p, pegar, { dia }, previsto = false) {
   const evento = semAcento(pegar('tipodeevento')).toLowerCase(), ticker = doProduto(pegar('produto'));
   if (!ticker || /^total/i.test(String(pegar('produto')))) return ignorar(p, 'Linha de total.');
   if (!TICKER.test(ticker)) return ignorar(p, 'Renda fixa e Tesouro não são acompanhados.');
@@ -185,7 +186,8 @@ function proventosRecebidos(p, pegar, { dia }) {
   const tipo = RENDAS.find(([r]) => r.test(evento))?.[1] ?? 'outro';
   const qtd = lerNumero(pegar('quantidade')), unit = lerNumero(pegar('precounitario')), valor = lerNumero(pegar('valorliquido'));
   if (!valor) p.erros.push('Falta o valor líquido.');
-  Object.assign(p.dados, { tipo, ticker, mercado: 'B3', dataPagamento: dia(pegar('pagamento'), 'Pagamento'), quantidade: qtd, valorUnitario: unit, status: 'recebido', conta: nomeDaCorretora(pegar('instituicao')) });
+  Object.assign(p.dados, { tipo, ticker, mercado: 'B3', dataPagamento: previsto && !lerData(pegar('previsaodepagamento')) ? null : dia(pegar(previsto ? 'previsaodepagamento' : 'pagamento'), 'Pagamento'), quantidade: qtd, valorUnitario: unit, status: previsto ? 'anunciado' : 'recebido', conta: nomeDaCorretora(pegar('instituicao')) });
+  if (previsto && !p.dados.dataPagamento) p.erros.push('A empresa ainda não informou a data de pagamento.');
   valores(p, qtd, unit, valor, tipo, p.dados.dataPagamento);
 }
 

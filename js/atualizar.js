@@ -6,7 +6,8 @@ import { calcular, situacaoEm } from './motor/posicoes.js';
 import { Precos } from './motor/precos.js';
 import * as brapi from './fontes/brapi.js';
 import * as td from './fontes/twelvedata.js';
-import { ptax } from './fontes/bcb.js';
+import { ptax, serieDoBC } from './fontes/bcb.js';
+import { REFERENCIAS } from './motor/indices.js';
 
 export const chaves = () => estado.meta.chaves ?? {};
 const recente = (iso, minutos) => iso && Date.now() - new Date(iso) < minutos * 60000;
@@ -37,6 +38,8 @@ async function executar({ manual = false } = {}) {
       try {
         const cat = await brapi.baixarLista(); meta.catalogo = cat;
         const porTicker = new Map(cat.itens.map(x => [x.ticker, x]));
+        // Referências de índice: vêm na mesma lista e não dependem do que há na carteira.
+        for (const t of REFERENCIAS) { const x = porTicker.get(t), id = `B3:${t}`; if (x?.preco > 0 && !daB3.some(a => a.id === id)) { cotacoes[id] = { preco: x.preco, anterior: null, data: null, sessao: p.data, dataHora: null, consultadoEm: cat.consultadoEm, fonte: 'lista', moeda: 'BRL' }; if (p.encerrado) series[id] = { [p.data]: [x.preco, 'lista', 0] }; } }
         for (const a of daB3) {
           const x = porTicker.get(a.ticker);
           if (!(x?.preco > 0)) { if (!token) falhou(a.id, new Error(`${a.ticker} não está na lista da brapi. Pode ter mudado de código ou saído da bolsa.`)); continue; }
@@ -67,7 +70,7 @@ async function executar({ manual = false } = {}) {
     }
     if (fila.length > td.POR_MINUTO) falhou(null, new Error(`A Twelve Data permite ${td.POR_MINUTO} consultas por minuto. Toque em atualizar de novo em 1 minuto para cotar os outros ${fila.length - td.POR_MINUTO}.`));
   })());
-  tarefas.push(atualizarCambio(series, falhou));
+  tarefas.push(atualizarCambio(series, falhou), atualizarIndices(series, falhou));
   await Promise.all(tarefas);
   meta.atualizacao = { em: new Date().toISOString(), falhas };
   await gravarMercado({ series, cotacoes, meta });
@@ -97,6 +100,14 @@ export async function atualizarCambio(series = {}, falhou = () => {}) {
     try { series[`FX:${m}`] = await ptax(m, de, hoje()); } catch (e) { falhou(`FX:${m}`, e); }
   }));
   return series;
+}
+/** CDI e IPCA desde a primeira operação. Só busca o que falta. */
+async function atualizarIndices(series, falhou) {
+  const inicio = lista('operacao').map(o => o.data).sort()[0]; if (!inicio) return;
+  await Promise.all([['IX:CDI', 12, 10], ['IX:IPCA', 433, 40]].map(async ([id, codigo, antes]) => {
+    const datas = Object.keys(estado.series.get(id)?.pontos ?? {}).sort(), precisa = somarDias(inicio, -antes), tem = datas.length && diasEntre(precisa, datas[0]) <= antes;
+    try { series[id] = await serieDoBC(codigo, tem ? somarDias(datas.at(-1), -antes) : precisa, hoje()); } catch (e) { falhou(id, e); }
+  }));
 }
 /** PTAX de uma data específica, para preencher o formulário. */
 export async function cambioDoDia(moeda, data) {
@@ -131,11 +142,20 @@ export async function buscarHistorico(progresso = () => {}) {
 
 export { aliquotaJcp };
 
+/** O provento publicado já está na carteira? No passado basta mesmo tipo e data próxima; no futuro, também o valor. */
+export function jaRegistrado(d, ativoId, proventos, dia = hoje()) {
+  return proventos.some(r => r.ativoId === ativoId && r.tipo === d.tipo && d.dataPagamento && Math.abs(diasEntre(r.dataPagamento, d.dataPagamento)) <= 6 && ((r.status === 'recebido' && d.dataPagamento <= dia) || Math.abs(r.valorBruto - d.valorBruto) <= 0.02 + d.valorBruto * 0.03));
+}
+
 /** Proventos e eventos publicados pela brapi, como propostas a conferir. Nada é gravado aqui. */
 export async function buscarProventos(progresso = () => {}) {
   const { brapi: token } = chaves(), propostas = [], falhas = [];
   const ativos = mapa('ativo'), eventos = lista('evento'), calc = calcular({ ativos, operacoes: lista('operacao'), eventos, proventos: lista('provento') });
-  const precos = new Precos({ series: estado.series, cotacoes: new Map(), eventos }), alvos = [...calc.values()].filter(e => e.ativo.mercado === 'B3');
+  const precos = new Precos({ series: estado.series, cotacoes: new Map(), eventos }), limite = somarDias(hoje(), -180);
+  // Quem saiu da carteira há mais de seis meses não tem mais o que receber.
+  const alvos = [...calc.values()].filter(e => e.ativo.mercado === 'B3' && (e.q > 1e-8 || (e.linha.at(-1)?.data ?? '') > limite));
+  // Sem token, só estes códigos respondem. Pede sempre todos: assim a consulta não revela quais você tem.
+  if (!token) await Promise.allSettled(brapi.LIVRES.filter(t => !alvos.some(e => e.ativo.ticker === t)).map(t => brapi.proventos(t, token, 'acao', hoje())));
   let n = 0;
   for (const [i, e] of alvos.entries()) {
     const a = e.ativo; progresso(i, alvos.length, a.ticker);
@@ -147,6 +167,7 @@ export async function buscarProventos(progresso = () => {}) {
       // O valor vem na escala de ações de hoje; volta para a escala da data-com, que é a da sua quantidade.
       const unit = p.bruto ?? p.valor * precos.fator(a.id, p.dataCom, hoje()), bruto = Math.round(q * unit * 100) / 100;
       const imposto = p.tipo === 'jcp' ? Math.round(bruto * aliquotaJcp(p.dataPagamento ?? hoje()) * 100) / 100 : 0;
+      if (jaRegistrado({ tipo: p.tipo, dataPagamento: p.dataPagamento, valorBruto: bruto }, a.id, lista('provento'))) continue;
       propostas.push({ n: ++n, destino: 'provento', erros: p.dataPagamento ? [] : ['A empresa ainda não informou a data de pagamento.'], avisos: [`${p.prazoMaximo ? 'A empresa informou só o prazo máximo do pagamento. ' : ''}${p.dataPagamento <= hoje() ? 'Entra como anunciado: confirme o recebimento depois de conferir o extrato.' : ''}`.trim()].filter(Boolean),
         original: `brapi.dev · data-com ${p.dataCom} · R$ ${unit} por ação`, dados: { ticker: a.ticker, mercado: 'B3', tipo: p.tipo, status: 'anunciado', dataCom: p.dataCom, dataPagamento: p.dataPagamento, quantidade: q, valorUnitario: unit, valorBruto: bruto, imposto, conta: contaDe(a.id) } });
     }

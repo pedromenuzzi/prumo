@@ -1,23 +1,24 @@
 // Junta estado e motor em uma visão pronta para as telas. O resultado é reaproveitado até algo mudar.
 import { estado, mapa, lista, preferencias, demo } from './estado.js';
-import { hoje, pregao, diasEntre, fimDoAnoAnterior, fimDoMesAnterior, somarMeses } from './datas.js';
+import { hoje, pregao, diasEntre, diaDaSemana, fimDoAnoAnterior, fimDoMes, fimDoMesAnterior, meses, somarDias, somarMeses } from './datas.js';
 import { calcular } from './motor/posicoes.js';
+import { distribuir, grupoDe } from './motor/alocacao.js';
 import { Precos } from './motor/precos.js';
 import { lancamentosDeCaixa, saldoPorMoeda, saldosInformados } from './motor/caixa.js';
-import { perimetroDeTitulos, perimetroComCaixa, periodo, semOsQueFaltam } from './motor/rentabilidade.js';
+import { perimetroDeTitulos, perimetroComCaixa, periodo, semOsQueFaltam, acumulada } from './motor/rentabilidade.js';
 
-export const filtro = { periodo: 'ano', mercado: '', classe: '', conta: '' };
+export const filtro = { periodo: 'a1', mercado: '', classe: '', conta: '' };
 export const PERIODOS = { mes: 'Este mês', m3: '3 meses', ano: 'Este ano', a1: '12 meses', inicio: 'Desde o início' };
 export const inicioDoPeriodo = (p, dia) => ({ mes: fimDoMesAnterior(dia), m3: somarMeses(dia, -3), ano: fimDoAnoAnterior(dia), a1: somarMeses(dia, -12), inicio: null })[p];
 
-let memo = {};
+const memo = new Map();
 export function visao(f = filtro) {
   const dia = hoje(), chave = `${estado.revisao}|${dia}|${f.mercado}|${f.classe}|${f.conta}`;
-  if (memo.chave === chave) return memo.v;
+  if (memo.has(chave)) return memo.get(chave);
   const operacoes = lista('operacao'), eventos = lista('evento'), proventos = lista('provento'), ativos = mapa('ativo');
   const precos = new Precos({ series: estado.series, cotacoes: estado.cotacoes, operacoes, eventos });
   const calc = calcular({ ativos, operacoes, eventos, proventos, ate: dia, cambioEm: (m, d) => precos.cambio(m, d), aceita: f.conta ? r => (r.conta ?? '') === f.conta : undefined });
-  const estados = [...calc.values()].filter(e => (!f.mercado || e.ativo.mercado === f.mercado) && (!f.classe || e.ativo.classe === f.classe));
+  const estados = [...calc.values()].filter(e => (!f.mercado || e.ativo.mercado === f.mercado) && (!f.classe || grupoDe(e.ativo.classe) === f.classe));
   const filtrado = Boolean(f.mercado || f.classe || f.conta);
 
   const posicoes = estados.filter(e => Math.abs(e.q) > 1e-8).map(e => posicao(e, precos, dia));
@@ -35,7 +36,8 @@ export function visao(f = filtro) {
     realizado: soma(estados, 'realizadoBRL'), proventos: soma(estados, 'proventosBRL'), taxas: soma(estados, 'taxasBRL'),
     alertas: estados.flatMap(e => e.alertas.map(a => ({ ...a, ativo: e.ativo }))), vazio: !operacoes.length && !proventos.length && !lista('caixa').length
   };
-  memo = { chave, v };
+  if (memo.size > 5) memo.clear();
+  memo.set(chave, v);
   return v;
 }
 const soma = (l, c) => l.reduce((s, x) => s + (x[c] ?? 0), 0);
@@ -56,6 +58,10 @@ export function posicao(e, precos, dia) {
     }
   }
   p.frescor = frescor(cot, ativo, dia);
+  // Rentabilidade da posição: o que ela valorizou mais os proventos recebidos desde que foi aberta, sobre o custo.
+  const zerou = e.linha.findLastIndex(x => Math.abs(x.q) < 1e-8), aberta = e.linha[zerou + 1]?.data ?? '';
+  p.proventosBRL = e.rendas.reduce((s, x) => s + (x.data >= aberta ? x.brl : 0), 0);
+  p.retornoBRL = p.ganhoBRL == null ? null : p.ganhoBRL + p.proventosBRL; p.retornoPct = p.retornoBRL == null || !(custoBRL > 0) ? null : p.retornoBRL / custoBRL;
   return p;
 }
 const fin = v => (Number.isFinite(v) ? v : null);
@@ -84,6 +90,13 @@ function calcularCaixa({ f, precos, dia, operacoes, proventos, ativos }) {
   return { modo, itens, lancamentos, totalBRL: soma(itens, 'brl'), semCambio: itens.filter(i => i.brl == null) };
 }
 
+const CORES = ['var(--s1)', 'var(--s2)', 'var(--s3)', 'var(--s4)', 'var(--s5)', 'var(--s6)', 'var(--s7)'];
+/** Cor fixa de cada grupo ou ativo, definida pela carteira inteira: filtrar não muda a cor de ninguém. */
+export function corDe(dimensao, nome) {
+  const v = visao({}), i = (v.ordemDeCores ??= {})[dimensao] ??= distribuir(v.posicoes, dimensao).map(x => x.nome);
+  return CORES[i.indexOf(nome)] ?? 'var(--neutro)';
+}
+
 /** Rentabilidade entre duas datas. Se faltam fechamentos de alguns ativos, `parcial` traz a conta sem eles. */
 export function entreDatas(v, S, E) {
   const r = periodo(v.perimetro, S, E, v.dia);
@@ -91,5 +104,19 @@ export function entreDatas(v, S, E) {
   return r;
 }
 export const calcularPeriodo = (v, p) => entreDatas(v, inicioDoPeriodo(p, v.dia), v.dia);
+/** Datas de uma curva: dias úteis em períodos curtos, fins de mês nos longos. Começa na base e termina em `ate`. */
+export function datasDaCurva(de, ate) {
+  const ds = [];
+  if (diasEntre(de, ate) <= 100) { for (let d = somarDias(de, 1); d < ate; d = somarDias(d, 1)) if (diaDaSemana(d) % 6) ds.push(d); }
+  else for (const m of meses(de, ate)) { const d = fimDoMes(`${m}-01`); if (diasEntre(de, d) >= 10 && diasEntre(d, ate) >= 5) ds.push(d); }
+  return [de, ...ds, ate];
+}
+/** Rentabilidade acumulada ao longo de um período, ponderada pelo tempo. `parcial` diz quem ficou de fora, se alguém ficou. */
+export function curva(v, p) {
+  const c = v.curvas ??= {}; if (p in c) return c[p];
+  const r = calcularPeriodo(v, p); if (!r) return c[p] = null;
+  const parcial = r.twr.valor == null ? r.parcial ?? null : null, datas = datasDaCurva(r.inicio, v.dia);
+  return c[p] = { r, parcial, datas, valor: r.twr.valor ?? parcial?.twr.valor ?? null, valores: acumulada(parcial ? perimetroDeTitulos(parcial.estados, v.precos, v.dia) : v.perimetro, datas, v.dia) };
+}
 export const contas = () => [...new Set([...lista('operacao'), ...lista('provento'), ...lista('caixa')].map(o => o.conta).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
 export const nomeDe = id => (id.startsWith('FX:') ? `câmbio ${id.slice(3)}/BRL` : mapa('ativo').get(id)?.ticker ?? id);

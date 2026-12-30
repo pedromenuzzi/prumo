@@ -1,63 +1,68 @@
 import { html, acoes, cls } from '../ui.js';
 import * as f from '../formato.js';
-import { visao, filtro, PERIODOS, calcularPeriodo, inicioDoPeriodo } from '../visao.js';
+import { visao, curva, corDe, nomeDe } from '../visao.js';
 import { distribuir, diversificacao, SEM_DADO } from '../motor/alocacao.js';
-import { perimetroDeTitulos, ultimaSessao } from '../motor/rentabilidade.js';
-import { situacaoEm } from '../motor/posicoes.js';
-import { somarDias, diasEntre, diaDaSemana, fimDoMes, meses } from '../datas.js';
-import { grafico, tabelaDoGrafico } from '../graficos.js';
-import { filtros, bloco, barras, boasVindas, nadaNoFiltro, alertasDaCarteira, semQuem, textoAtualizacao, variacao } from './comum.js';
+import { composicaoEm, ultimaSessao } from '../motor/rentabilidade.js';
+import { somarDias, somarMeses, inicioDoMes, diasEntre, diaDaSemana, fimDoMes, meses } from '../datas.js';
+import { grafico, tabelaDoGrafico, pizza, faisca } from '../graficos.js';
+import { filtros, barras, boasVindas, nadaNoFiltro, alertasDaCarteira, semQuem, textoAtualizacao, quadro, pilula, segmentos } from './comum.js';
 
 export const titulo = 'Painel';
-const DIM = [['classe', 'Classe'], ['ativo', 'Ativo'], ['setor', 'Setor'], ['pais', 'País'], ['moeda', 'Moeda']];
-let dimensao = 'classe';
+const DIM = [['classe', 'Classe'], ['ativo', 'Ativo'], ['setor', 'Setor'], ['pais', 'País'], ['moeda', 'Moeda']], FATIAS = 7;
+let dimensao = null, janela = 'a1';
 acoes.dimensao = ({ v }) => { dimensao = v; acoes.redesenhar(); };
+acoes.janela = ({ v }) => { janela = v; acoes.redesenhar(); };
 
+/** Uma pizza com uma fatia só não diz nada: se quase tudo é da mesma classe, começa por ativo. */
+const dimensaoInicial = v => (distribuir(v.posicoes, 'classe', v.caixa.itens)[0]?.parte > 0.9 ? 'ativo' : 'classe');
 export function montar() {
-  const v = visao();
+  const v = visao(); dimensao ??= v.posicoes.length ? dimensaoInicial(v) : null;
+  const dims = DIM.filter(([k]) => k !== 'moeda' || new Set([...v.posicoes.map(p => p.ativo.moeda), ...v.caixa.itens.map(i => i.moeda)]).size > 1);
   if (v.vazio) return boasVindas();
-  if (!v.estados.length && !v.caixa.itens.length) return html`<div class="pilha">${filtros()}${nadaNoFiltro()}</div>`;
-  const s = ultimaSessao(v.estados, v.precos, v.dia), p = calcularPeriodo(v, filtro.periodo), semHistorico = p?.twr?.valor == null && p?.mwr?.valor == null && !p?.parcial && filtro.periodo !== 'inicio' ? calcularPeriodo(v, 'inicio') : null;
-  const metodo = (nome, k) => { const m = p?.[k], q = p?.parcial; return m?.valor != null ? html`<span>${nome}: ${variacao(m.valor)}</span>` : q?.[k].valor != null ? html`<span>${nome}: ${variacao(q[k].valor)} <span class="mini suave">${semQuem(q)}</span></span>` : html`<span class="suave">${nome}: indisponível</span>`; };
-  return html`<div class="pilha">${filtros()}${alertasDaCarteira(v)}
-    <section class="cartao heroi" aria-label="Patrimônio">
-      <p class="suave">Patrimônio atual${v.filtrado ? ' (com filtros)' : ''}</p><p class="valor">${f.moeda(v.patrimonio)}</p>
-      <p class="linha" style="gap:4px 14px">${s.valor != null ? html`<span class="${cls(s.resultado)}">${f.moeda(s.resultado, 'BRL', { sinal: true })} (${f.pct(s.valor, { sinal: true })}) na última sessão${s.sessao ? `, ${f.data(s.sessao)}` : ''}${s.faltando.length ? ', parcial' : ''}</span>` : html`<span class="suave">Variação da última sessão indisponível</span>`}</p>
-      <p class="mini suave" style="margin-top:4px">${textoAtualizacao()}</p>
-    </section>
-    <dl class="blocos">
-      ${bloco('Total investido', f.moeda(v.custo), { sub: 'custo das posições atuais' })}
-      ${bloco('Valorização não realizada', f.moeda(v.naoRealizado, 'BRL', { sinal: true }), { cor: v.naoRealizado, sub: v.custoComValor ? f.pct(v.naoRealizado / v.custoComValor, { sinal: true }) + ' sobre o custo' : null })}
-      ${bloco('Resultado realizado', f.moeda(v.realizado, 'BRL', { sinal: true }), { cor: v.realizado, sub: 'em vendas, desde o início' })}
-      ${bloco('Proventos recebidos', f.moeda(v.proventos), { sub: 'líquidos, desde o início' })}
-      ${bloco('Caixa', v.caixa.itens.length ? f.moeda(v.caixa.totalBRL) : '—', { sub: v.filtrado && !v.caixa.itens.length ? 'fora deste filtro' : v.caixa.itens.length ? (v.caixa.modo === 'controlado' ? 'calculado pelos lançamentos' : 'saldo informado') : 'não informado' })}
-    </dl>
-    <section class="cartao"><header><h2>Rentabilidade · ${PERIODOS[filtro.periodo].toLowerCase()}</h2><a href="#/rentabilidade" class="mini">Ver detalhes</a></header>
-      <p class="linha" style="gap:4px 22px;font-size:17px">${metodo('Ponderada pelo tempo', 'twr')}${metodo('Ponderada pelo dinheiro', 'mwr')}</p>
-      ${semHistorico?.mwr.valor != null ? html`<p style="margin-top:6px">Desde o início, ponderada pelo dinheiro: ${variacao(semHistorico.mwr.valor)} <span class="suave">(não depende de fechamentos antigos)</span></p>` : ''}
-      ${evolucao(v, p)}</section>
-    <div class="duas">
-      <section class="cartao"><header><h2>Alocação</h2></header><div class="segmentos" role="group" aria-label="Agrupar por" style="margin-bottom:15px">${DIM.map(([k, t]) => html`<button data-acao="dimensao" data-v="${k}" aria-pressed="${String(k === dimensao)}">${t}</button>`)}</div>${alocacao(v)}</section>
-      ${concentracao(v)}
-    </div></div>`;
+  if (!v.estados.length && !v.caixa.itens.length) return html`<div class="pilha">${filtros({ periodo: false })}${nadaNoFiltro()}</div>`;
+  return html`<div class="pilha">${filtros({ periodo: false })}${alertasDaCarteira(v)}${resumo(v)}
+    <div class="duas dois-tercos">
+      <section class="cartao"><header><h2>Evolução do patrimônio</h2>${segmentos('janela', janela, [['a1', '12 meses'], ['inicio', 'Desde o início']], 'Período do gráfico')}</header>${evolucao(v)}</section>
+      <section class="cartao"><header><h2>Ativos na carteira</h2></header><div style="margin-bottom:18px">${segmentos('dimensao', dimensao, dims, 'Agrupar por')}</div>${alocacao(v)}</section>
+    </div>
+    <p class="mini suave">${textoAtualizacao()}. <a href="#/metodos">Como calculamos</a></p></div>`;
+}
+
+const sinal = x => f.moeda(x, 'BRL', { sinal: true }), semCifrao = x => (x > 0 ? '+' : '') + f.numero(x, 2, 2);
+function resumo(v) {
+  const s = ultimaSessao(v.estados, v.precos, v.dia), bonus = v.estados.reduce((t, e) => t + e.bonificacoes.reduce((a, x) => a + x.brl, 0), 0);
+  const lucro = v.naoRealizado == null ? null : v.naoRealizado + v.realizado + v.proventos + bonus;
+  const de12 = somarMeses(inicioDoMes(v.dia), -11), doze = v.estados.reduce((t, e) => t + e.rendas.reduce((a, x) => a + (x.data >= de12 ? x.brl : 0), 0), 0);
+  return html`<section class="quadros" aria-label="Resumo da carteira">
+    ${quadro(`Patrimônio total${v.filtrado ? ' (com filtros)' : ''}`, f.moeda(v.patrimonio), { itens: [['Investido', f.moeda(v.custo)], ...(v.caixa.itens.length ? [['Caixa', f.moeda(v.caixa.totalBRL)]] : []), ...(s.valor != null ? [[`${s.sessao === v.dia ? 'Hoje' : `Em ${f.data(s.sessao).slice(0, 5)}`}${s.faltando.length ? ', parcial' : ''}`, `${semCifrao(s.resultado)} (${f.pct(s.valor, { sinal: true })})`, s.resultado]] : [])] })}
+    ${quadro('Lucro total', lucro == null ? '—' : f.moeda(lucro), { cor: lucro, itens: [['Valorização', semCifrao(v.naoRealizado), v.naoRealizado], ['Vendas', semCifrao(v.realizado), v.realizado], ['Proventos', semCifrao(v.proventos), v.proventos], ...(bonus ? [['Bonificações', semCifrao(bonus), bonus]] : [])] })}
+    ${quadro('Proventos, 12 meses', f.moeda(doze), { itens: [['Por mês', f.moeda(doze / 12)], ['Total', f.moeda(v.proventos)]] })}
+    ${rentabilidade(v)}</section>`;
+}
+function rentabilidade(v) {
+  const coluna = (nome, p) => {
+    const c = curva(v, p), m = c?.valor ?? null, dinheiro = m == null ? c?.r.mwr.valor ?? null : null, x = m ?? dinheiro;
+    return html`<div class="coluna"><p>${nome}</p>${x == null ? html`<p>indisponível</p>` : pilula(x, { cheia: true })}${m == null ? '' : faisca(c.valores, m < 0 ? 'var(--perda)' : 'var(--ganho)')}</div>`;
+  };
+  const cs = ['a1', 'inicio'].map(p => curva(v, p)).filter(Boolean), q = cs.map(c => c.parcial).filter(Boolean).at(-1), obs = q ? semQuem(q) : cs.some(c => c.valor == null && c.r.mwr.valor != null) ? 'ponderada pelo dinheiro' : '';
+  return html`<article class="quadro"><h2><a href="#/rentabilidade" style="color:inherit;text-decoration:none">Rentabilidade</a></h2><div class="lado">${coluna('12 meses', 'a1')}${coluna('Total', 'inicio')}</div>${obs ? html`<p class="mini suave" style="margin-top:auto">${obs}</p>` : ''}</article>`;
 }
 
 function alocacao(v) {
   const g = distribuir(v.posicoes, dimensao, v.caixa.itens);
   if (!g.length) return html`<p class="suave">Sem valores de mercado para distribuir.</p>`;
-  const semDado = g.find(x => x.nome === SEM_DADO);
-  return html`${barras(g, { neutras: [SEM_DADO, 'Caixa'], formato: x => `${f.moeda(x.valor)} · ${f.pct(x.parte, { casas: 1 })}` })}${semDado && ['setor', 'pais'].includes(dimensao) ? html`<p class="mini suave" style="margin-top:12px">A fonte não informa ${dimensao === 'setor' ? 'o setor' : 'o país'} de alguns ativos. Complete em “Editar cadastro”, na página do ativo.</p>` : ''}`;
+  const cor = x => ([SEM_DADO, 'Caixa'].includes(x.nome) ? 'var(--neutro)' : corDe(dimensao, x.nome)), resto = g.length > FATIAS ? g.slice(FATIAS - 1) : [];
+  const itens = [...g.slice(0, resto.length ? FATIAS - 1 : FATIAS).map(x => ({ ...x, cor: cor(x) })), ...(resto.length ? [{ nome: `Outros ${resto.length}`, valor: resto.reduce((s, x) => s + x.valor, 0), parte: resto.reduce((s, x) => s + x.parte, 0), cor: 'var(--neutro)' }] : [])];
+  return html`${pizza(itens, { centro: f.moeda(g.reduce((s, x) => s + x.valor, 0)), sub: g.length === 1 ? '1 grupo' : `${g.length} ${dimensao === 'ativo' ? 'ativos' : 'grupos'}`, rotulo: `Divisão da carteira por ${DIM.find(([k]) => k === dimensao)[1].toLowerCase()}`, formato: x => f.pct(x.parte, { casas: 1 }) })}
+    ${tabelaDoGrafico(['Grupo', 'Valor', 'Parte'], g.map(x => [x.nome, f.moeda(x.valor), f.pct(x.parte)]))}${concentracao(v)}`;
 }
 function concentracao(v) {
   const d = diversificacao(v.posicoes); if (!d) return '';
-  const p1 = x => f.pct(x, { casas: 1 });
-  return html`<section class="cartao"><header><h2>Concentração</h2><span class="mini suave">sem contar o caixa</span></header>
-    ${barras([{ nome: `Maior posição: ${d.maior.nome}`, parte: d.maior.parte }, { nome: '3 maiores', parte: d.tres }, { nome: '5 maiores', parte: d.cinco }, ...(d.maiorSetor ? [{ nome: `Maior setor: ${d.maiorSetor.nome}`, parte: d.maiorSetor.parte }] : []), { nome: 'Exposição fora do Brasil', parte: d.exterior }], { max: 1 })}
-    <p style="margin-top:15px" class="mini">São ${d.ativos} ${d.ativos === 1 ? 'ativo' : 'ativos'}, em ${d.classes} ${d.classes === 1 ? 'classe' : 'classes'}. Pelo peso de cada um, a carteira se comporta como se tivesse <b>${f.numero(d.efetivos, 1)} ativos de mesmo tamanho</b>.</p>
-    <p class="mini suave" style="margin-top:6px">Quanto mais perto do total de ativos, mais equilibrados os pesos (índice de Herfindahl invertido). É uma descrição, não uma recomendação.${d.semPais > 0.001 ? ` ${p1(d.semPais)} da carteira está sem país informado.` : ''}</p></section>`;
+  return html`<details><summary>Concentração</summary>${barras([{ nome: `Maior posição: ${d.maior.nome}`, parte: d.maior.parte }, { nome: '3 maiores', parte: d.tres }, { nome: '5 maiores', parte: d.cinco }, ...(d.maiorSetor ? [{ nome: `Maior setor: ${d.maiorSetor.nome}`, parte: d.maiorSetor.parte }] : []), { nome: 'Fora do Brasil', parte: d.exterior }], { max: 1 })}
+    <p style="margin-top:14px" class="mini suave">Pelo peso de cada ativo, a carteira se comporta como se tivesse ${f.numero(d.efetivos, 1)} ativos de mesmo tamanho. É uma descrição, não uma recomendação.</p></details>`;
 }
 
-/** Datas do gráfico: diárias em períodos curtos, semanais em médios e mensais nos longos. */
+/** Datas do gráfico de preço: diárias em períodos curtos, semanais em médios e mensais nos longos. */
 export function datasDoGrafico(de, ate) {
   const n = diasEntre(de, ate); let ds = [];
   if (n <= 100) { for (let d = de; d < ate; d = somarDias(d, 1)) if (diaDaSemana(d) % 6) ds.push(d); }
@@ -65,16 +70,15 @@ export function datasDoGrafico(de, ate) {
   else ds = meses(de, ate).map(m => fimDoMes(`${m}-01`)).filter(d => d >= de && d < ate);
   return [...ds, ate];
 }
-function evolucao(v, p) {
-  if (!p) return '';
-  const de = p.desdeOInicio ? somarDias(p.inicio, 1) : inicioDoPeriodo(filtro.periodo, v.dia) ?? somarDias(p.inicio, 1), ds = datasDoGrafico(de, v.dia);
-  const q = p.parcial, estados = q?.estados ?? v.estados, per = q ? perimetroDeTitulos(estados, v.precos, v.dia) : v.perimetro, sem = q ? `, ${semQuem(q)}` : '';
-  const valores = ds.map(d => { const x = d === v.dia ? per.valorAtual() : per.valorEm(d); return x.faltando.length ? null : x.valor; });
-  const custo = ds.map(d => { const c = estados.reduce((s, e) => s + situacaoEm(e, d).custoBRL, 0); return Number.isFinite(c) ? c : null; });
-  const tem = valores.filter(x => x != null).length;
-  if (tem < 2 || ds.length < 2) return html`<p class="mini suave" style="margin-top:12px">O gráfico de evolução precisa do histórico de fechamentos. <a href="#/ajustes/precos">Buscar ou importar histórico</a></p>`;
-  return html`<div style="margin-top:16px">${grafico({ tipo: 'linhas', rotulo: `Evolução do valor de mercado e do custo, de ${f.data(ds[0])} a ${f.data(v.dia)}`, eixo: ds.map(d => (diasEntre(ds[0], v.dia) > 100 ? f.mesAno(d).replace('/20', '/') : f.data(d).slice(0, 5))), eixoCompleto: ds.map(f.data), series: [{ nome: (v.controlado ? 'Patrimônio com caixa' : 'Valor de mercado') + sem, cor: 'var(--s1)', valores }, { nome: 'Custo das posições' + sem, cor: 'var(--s2)', valores: custo }], formato: x => f.moeda(x), formatoEixo: f.compacto })}
-    ${q ? html`<p class="mini suave">O gráfico está ${semQuem(q)}: não há fechamentos para todas as datas. <a href="#/ajustes/precos">Importar histórico</a></p>` : ''}
-    ${valores.includes(null) ? html`<p class="mini suave">Os trechos sem linha azul são datas sem fechamento de algum ativo.</p>` : ''}
-    ${tabelaDoGrafico(['Data', 'Valor de mercado' + sem, 'Custo' + sem], ds.map((d, i) => [f.data(d), f.moeda(valores[i]), f.moeda(custo[i])]).reverse())}</div>`;
+function evolucao(v) {
+  const primeira = v.estados.map(e => e.linha[0]?.data).filter(Boolean).sort()[0]; if (!primeira) return html`<p class="suave">Sem operações neste filtro.</p>`;
+  const todos = meses(primeira, v.dia), ms = janela === 'a1' ? todos.slice(-13) : todos, ds = ms.map((m, i) => (i === ms.length - 1 ? v.dia : fimDoMes(`${m}-01`)));
+  const c = ds.map(d => composicaoEm(v.estados, v.precos, d, d === v.dia)), ok = c.map(x => x.valido);
+  if (ok.filter(Boolean).length < Math.min(2, ds.length)) return html`<p class="mini suave">O gráfico precisa dos preços antigos. <a href="#/ajustes/precos">Buscar ou importar histórico</a></p>`;
+  const de = fn => c.map((x, i) => (ok[i] ? fn(x) : null)), rot = ms.map(m => f.mesAno(m).replace('/20', '/')), semPreco = [...new Set(c.flatMap((x, i) => (ok[i] ? x.semPreco : [])))], mesesSem = ms.filter((_, i) => ok[i] && c[i].semPreco.length);
+  const temPerda = c.some((x, i) => ok[i] && x.ganho < 0);
+  return html`${grafico({ tipo: 'colunas', altura: matchMedia('(min-width: 960px)').matches ? 420 : 290, larguraRotulo: 48, rotulo: `Valor aplicado e ganho por mês, de ${f.mesAno(ms[0])} a ${f.mesAno(ms.at(-1))}`, eixo: rot, eixoCompleto: ds.map(f.data), series: [{ nome: 'Valor aplicado', cor: 'var(--s1)', valores: de(x => Math.max(0, Math.min(x.custo, x.custo + x.ganho))) }, { nome: 'Ganho', cor: 'var(--lucro)', valores: de(x => Math.max(0, x.ganho)) }, ...(temPerda ? [{ nome: 'Perda', cor: 'var(--perda)', vazado: true, valores: de(x => Math.max(0, -x.ganho)) }] : [])],
+      detalhe: i => (ok[i] ? [['transparent', 'patrimônio', c[i].custo + c[i].ganho], ['var(--s1)', 'aplicado', c[i].custo], [c[i].ganho < 0 ? 'var(--perda)' : 'var(--lucro)', c[i].ganho < 0 ? 'perda' : 'ganho', c[i].ganho]] : []), formato: x => f.moeda(x), formatoEixo: f.compacto, vazio: 'Faltam preços desta data' })}
+    ${semPreco.length ? html`<p class="mini suave" style="margin-top:8px">${semPreco.map(nomeDe).join(', ')} não ${semPreco.length > 1 ? 'têm' : 'tem'} preço antigo e ${semPreco.length > 1 ? 'entram' : 'entra'} pelo custo, sem ganho, em ${mesesSem.map(m => f.mesAno(m).replace('/20', '/')).join(', ')}.</p>` : ''}${v.caixa.itens.length ? html`<p class="mini suave" style="margin-top:8px">O caixa não entra neste gráfico.</p>` : ''}
+    ${tabelaDoGrafico(['Mês', 'Patrimônio', 'Aplicado', 'Ganho ou perda'], ds.map((d, i) => [f.data(d), ...(ok[i] ? [f.moeda(c[i].custo + c[i].ganho), f.moeda(c[i].custo), sinal(c[i].ganho)] : ['—', f.moeda(c[i].custo), '—'])]).reverse())}`;
 }

@@ -6,7 +6,7 @@ import { sincronizar, impressao } from '../js/sincronia.js';
 import { lerCotahist } from '../js/fontes/cotahist.js';
 import { doCatalogo } from '../js/fontes/brapi.js';
 import { pregao } from '../js/datas.js';
-import { aliquotaJcp } from '../js/atualizar.js';
+import { aliquotaJcp, jaRegistrado } from '../js/atualizar.js';
 
 const vazio = () => Object.fromEntries(['ativo', 'operacao', 'evento', 'provento', 'caixa', 'preferencia'].map(t => [t, []]));
 const pacote = (operacoes = [], excluidos = {}, series = {}) => ({ formato: 'prumo-backup', versao: 1, registros: { ...vazio(), operacao: operacoes }, excluidos, series });
@@ -82,4 +82,13 @@ test('catálogo: classe, setor e país só quando a fonte informa', () => {
   const x = doCatalogo({ symbol: 'IVVB11', name: 'ISHARE SP500', longName: 'iShares S&P 500 - Investimento no Exterior', subType: 'etf', quote: { lastPrice: 1 } });
   assert.deepEqual([x.classe, x.pais, x.setor], ['etf', 'Exterior (via fundo)', null]);
   assert.equal(doCatalogo({ symbol: 'BOVA11', longName: 'iShares Ibovespa', subType: 'etf' }).pais, null);
+});
+test('provento anunciado que já caiu na conta não volta como novidade', () => {
+  const r = (tipo, dataPagamento, valorBruto, status = 'recebido') => ({ ativoId: 'B3:AAAA3', tipo, dataPagamento, valorBruto, status }), dia = '2026-12-30';
+  const l = [r('jcp', '2026-11-23', 96.4), r('dividendo', '2027-03-22', 51.76, 'anunciado')], d = (tipo, dataPagamento, valorBruto) => ({ tipo, dataPagamento, valorBruto });
+  assert.equal(jaRegistrado(d('jcp', '2026-11-20', 96.39), 'B3:AAAA3', l, dia), true);
+  assert.equal(jaRegistrado(d('dividendo', '2026-11-23', 96.39), 'B3:AAAA3', l, dia), false);
+  assert.equal(jaRegistrado(d('dividendo', '2027-03-22', 51.75), 'B3:AAAA3', l, dia), true);
+  assert.equal(jaRegistrado(d('dividendo', '2027-03-22', 33.14), 'B3:AAAA3', l, dia), false); // outro pagamento no mesmo dia
+  assert.equal(jaRegistrado(d('jcp', '2026-11-23', 96.4), 'B3:BBBB4', l, dia), false);
 });

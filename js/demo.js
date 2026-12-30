@@ -16,6 +16,7 @@ export function gerarDemo(dia = hoje()) {
   const passeio = (p0, mi, sigma, casas) => { let p = p0; const o = {}; for (const d of uteis) { p *= Math.exp(mi - sigma * sigma / 2 + sigma * gauss()); o[d] = [+p.toFixed(casas), 'demo', 0]; } return o; };
   const ativo = ATIVOS.map(([ticker, nome, classe, setor, pais, p0, mi, sg, mercado = 'B3', moeda = 'BRL']) => { const id = `${mercado}:${ticker}`; series[id] = passeio(p0, mi, sg, 2); return { id, ticker, nome, classe, setor: setor ?? undefined, pais, mercado, moeda, criadoEm: agora, atualizadoEm: agora }; });
   series['FX:USD'] = passeio(5.35, .0001, .006, 4);
+  series['IX:CDI'] = Object.fromEntries(uteis.map(d => [d, [.045, 'demo', 0]]));
   // Desdobramento de 1 para 2 em DMBK4, no meio da história: o preço bruto cai pela metade.
   const dataSplit = uteis[Math.floor(uteis.length * .55)]; for (const d of uteis) if (d >= dataSplit) series['B3:DMBK4'][d][0] = +(series['B3:DMBK4'][d][0] / 2).toFixed(2);
   const util = d => { while (!series['FX:USD'][d]) d = somarDias(d, -1); return d < inicio ? uteis[0] : d; }, preco = (id, d) => series[id][d][0], rec = { ativo, operacao: [], evento: [], provento: [], caixa: [], preferencia: [] }; let n = 0;

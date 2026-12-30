@@ -40,7 +40,7 @@ Para conhecer o app antes, use **Ver demonstração**. Os ativos e preços são 
 |---|---|---|
 | B3 · Negociação | .xlsx, .csv | compras e vendas |
 | B3 · Movimentação | .xlsx, .csv | proventos, aluguel recebido, desdobramentos, grupamentos, bonificações, trocas de código e direitos vendidos |
-| B3 · Proventos recebidos | .xlsx, .csv | proventos |
+| B3 · Proventos recebidos ou a receber | .xlsx, .csv | proventos |
 | Modelo do Prumo | .csv | compras, vendas e proventos, inclusive do exterior |
 | Planilha própria | .xlsx, .csv | compras e vendas; você indica as colunas |
 | Open Finance | .json gerado por `ferramentas/pluggy.mjs` | compras, vendas e proventos |
@@ -56,12 +56,17 @@ Lançamentos que já existem aparecem como "possível duplicidade" e ficam desma
 |---|---|---|---|
 | Cotação da B3 | lista pública da [brapi.dev](https://brapi.dev) | não | nada sobre a sua carteira |
 | Cotação da B3 com hora e 3 meses de histórico | brapi.dev com token gratuito | opcional | códigos dos seus ativos |
-| Proventos anunciados | brapi.dev, plano pago | opcional | códigos dos seus ativos |
+| Proventos anunciados de PETR4, VALE3, ITUB4 e MGLU3 | brapi.dev | não | nada sobre a sua carteira: pede sempre os quatro |
+| Proventos anunciados dos demais | brapi.dev, plano pago | opcional | códigos dos seus ativos |
+| CDI e IPCA | [Banco Central](https://api.bcb.gov.br) | não | data da sua primeira operação |
+| Ibovespa, small caps, dividendos e S&P 500 | preço dos ETFs BOVA11, SMAL11, DIVO11 e IVVB11 | não | nada |
 | Ativos dos Estados Unidos | [Twelve Data](https://twelvedata.com), plano gratuito | chave gratuita | códigos dos seus ativos |
 | Câmbio | PTAX de venda do [Banco Central](https://olinda.bcb.gov.br) | não | datas consultadas |
 | Fechamentos antigos da B3 | arquivo COTAHIST, aberto por você | não | nada |
 
 Cada cotação mostra data e fonte. Quando falta preço, o Prumo diz que não há cotação e deixa o ativo fora do patrimônio. Ele nunca estima um preço.
+
+ETFs de renda fixa não vêm no COTAHIST. A rentabilidade é calculada sem eles, e o Prumo escreve isso ao lado do número. No gráfico de patrimônio, entram pelo custo.
 
 ## Notebook e iPhone
 
@@ -105,6 +110,7 @@ A chave vence a cada 180 dias. Para apagá-la deste Mac, use `node ferramentas/p
 - A lista pública da brapi traz o último preço, mas não a hora do negócio.
 - Sem o fechamento dos dias de compra e venda, a rentabilidade ponderada pelo tempo fica indisponível. A ponderada pelo dinheiro continua funcionando.
 - A Negociação da B3 não traz corretagem. Acrescente as taxas editando a operação.
+- O leitor dos proventos a receber foi feito sem um arquivo real da B3 para conferir.
 - O extrato não traz o custo atribuído em bonificações. Procure o valor no aviso da empresa.
 - O custo de aluguel de ações tomadas não entra no cálculo.
 - O filtro por corretora não considera a transferência de papéis entre corretoras.
