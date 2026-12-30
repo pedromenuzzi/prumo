@@ -1,5 +1,6 @@
 // Transforma CSV ou XLSX em uma matriz de linhas. Células de XLSX saem como número, texto ou data ISO.
 import { lerZip } from './zip.js';
+import { lerPdf } from './pdf.js';
 
 const LIMITE = 20 * 1024 * 1024;
 
@@ -7,9 +8,15 @@ export async function lerArquivo(arquivo) {
   if (arquivo.size > LIMITE) throw new Error('O arquivo passa de 20 MB. Exporte um período menor e importe em partes.');
   if (!arquivo.size) throw new Error('O arquivo está vazio.');
   const inicio = new Uint8Array(await arquivo.slice(0, 8).arrayBuffer());
-  if (inicio[0] === 0x50 && inicio[1] === 0x4b) return { formato: 'XLSX', abas: await lerXlsx(arquivo) };
+  if (inicio[0] === 0x50 && inicio[1] === 0x4b) {
+    const zip = await lerZip(arquivo), nomes = zip.nomes.filter(n => /\.pdf$/i.test(n) && !n.startsWith('__MACOSX/'));
+    if (!nomes.length) return { formato: 'XLSX', abas: await lerXlsx(arquivo) };
+    if (nomes.length > 200) throw new Error('São mais de 200 PDFs. Divida em partes.');
+    const pdfs = []; for (const nome of nomes) pdfs.push({ nome, paginas: await lerPdf(await new Response(await zip.fluxo(nome)).arrayBuffer()) });
+    return { formato: 'PDF', pdfs };
+  }
   if (inicio[0] === 0xd0 && inicio[1] === 0xcf) throw new Error('Este é um .xls antigo. Abra no Excel ou no Numbers e salve como .xlsx ou .csv.');
-  if (inicio[0] === 0x25 && inicio[1] === 0x50) throw new Error('PDF não é aceito, porque a leitura não seria confiável. Baixe a versão em Excel (.xlsx) ou CSV.');
+  if (inicio[0] === 0x25 && inicio[1] === 0x50) return { formato: 'PDF', pdfs: [{ nome: arquivo.name, paginas: await lerPdf(await arquivo.arrayBuffer()) }] };
   if (/\.xls[xm]?$/i.test(arquivo.name ?? '')) throw new Error('O arquivo tem nome de Excel, mas o conteúdo não é uma planilha. Baixe de novo ou salve como .xlsx.');
   const texto = decodificar(await arquivo.arrayBuffer());
   if (/^\s*[{[]/.test(texto)) { try { return { formato: 'JSON', json: JSON.parse(texto) }; } catch { throw new Error('O arquivo JSON está corrompido.'); } }

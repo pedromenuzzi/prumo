@@ -55,7 +55,7 @@ export function conferir(propostas, { ativos, operacoes, eventos, proventos, pre
 
   // Proporção de desdobramentos e bonificações a partir da posição do dia anterior, na ordem cronológica.
   const todosAtivos = new Map(ativos);
-  for (const p of propostas) for (const t of [p.dados.ticker, ...(p.parentes ?? [])]) if (t && p.dados.mercado && !todosAtivos.has(`${p.dados.mercado}:${t}`)) todosAtivos.set(`${p.dados.mercado}:${t}`, { id: `${p.dados.mercado}:${t}`, ticker: t, moeda: 'BRL' });
+  for (const p of propostas) for (const t of [p.dados.ticker, ...(p.parentes ?? [])]) if (t && p.dados.mercado && !todosAtivos.has(`${p.dados.mercado}:${t}`)) todosAtivos.set(`${p.dados.mercado}:${t}`, { id: `${p.dados.mercado}:${t}`, ticker: t, moeda: p.dados.moeda ?? 'BRL' });
   const base = () => ({
     ativos: todosAtivos, cambioEm,
     operacoes: [...operacoes, ...propostas.filter(p => usavel(p, 'operacao')).map(registro)],
@@ -85,7 +85,7 @@ export function conferir(propostas, { ativos, operacoes, eventos, proventos, pre
   const simular = () => calcular({ ...base(), operacoes: [...operacoes, ...propostas.filter(p => p.incluir && p.destino === 'operacao').map(registro)], eventos: [...eventos, ...propostas.filter(p => p.incluir && p.destino === 'evento').map(registro)] });
   let simulada = simular(); const recusadas = new Set();
   while (vendaADescoberto(propostas, simulada, recusadas)) simulada = simular();
-  if (temCarteira) compararSaldos(propostas, simulada);
+  if (temCarteira || propostas.some(p => p.deQuem)) compararSaldos(propostas, simulada);
   for (const e of simulada.values()) for (const a of e.alertas) if (a.tipo === 'venda') alertas.set(a.id, a.texto);
   for (const p of propostas) if (p.incluir && alertas.has(`proposta-${p.n}`)) { p.checagens.push(alertas.get(`proposta-${p.n}`)); p.situacao = 'atencao'; }
   return propostas;
@@ -183,8 +183,8 @@ function vendaADescoberto(propostas, simulada, recusadas) {
 function compararSaldos(propostas, simulada) {
   for (const p of propostas) {
     p.saldoCarteira = null; const b3 = p.saldoB3; if (!b3) continue;
-    const { ticker, data, destinoTicker } = p.dados, q = situacaoEm(simulada.get(`B3:${destinoTicker ?? ticker}`) ?? { linha: [] }, data).q;
-    p.saldoCarteira = q; if (p.destino === 'ignorar') p.motivo = Math.abs(q - b3) < 1e-6 ? `Saldo da B3 confere: ${qtdBR(b3)}.` : `A B3 mostrava ${qtdBR(b3)}; na carteira havia ${qtdBR(q)}. Pode faltar uma operação, ou parte estar vendida a descoberto.`;
+    const { ticker, data, destinoTicker } = p.dados, q = situacaoEm(simulada.get(`${p.dados.mercado}:${destinoTicker ?? ticker}`) ?? { linha: [] }, data).q, quem = p.deQuem ?? 'A B3';
+    p.saldoCarteira = q; if (p.destino === 'ignorar') p.motivo = Math.abs(q - b3) < 1e-6 ? `Saldo ${p.deQuem ? 'do extrato' : 'da B3'} confere: ${qtdBR(b3)}.` : `${quem} mostrava ${qtdBR(b3)}; na carteira havia ${qtdBR(q)}. Pode faltar uma operação, ou parte estar vendida a descoberto.`;
   }
 }
 

@@ -14,10 +14,11 @@ import { abrirConferencia } from './importar.js';
 export const titulo = 'Proventos';
 let limite = 15;
 acoes.maisProventos = () => { limite += 200; acoes.redesenhar(); };
+const VERSAO = 2; // muda quando a consulta passa a trazer mais: o que estava guardado é refeito
 /** Consulta as empresas e guarda a previsão. Pagamento futuro só aparece em “A receber”; o resto passa pela conferência. */
 async function consultar() {
   const r = await buscarProventos();
-  await gravarMercado({ meta: { anunciados: { em: new Date().toISOString(), propostas: r.propostas, semFonte: r.falhas.filter(x => x.semFonte).map(x => x.id) } } });
+  await gravarMercado({ meta: { anunciados: { versao: VERSAO, em: new Date().toISOString(), propostas: r.propostas, semFonte: r.falhas.filter(x => x.semFonte).map(x => x.id) } } });
   return r;
 }
 acoes.buscarAnunciados = async (_, el) => {
@@ -25,14 +26,14 @@ acoes.buscarAnunciados = async (_, el) => {
   el.disabled = true; el.textContent = 'Consultando…';
   try {
     const { propostas, falhas } = await consultar(), conferir = propostas.filter(p => !p.erros.length && !(p.destino === 'provento' && p.dados.dataPagamento >= hoje())), erros = falhas.filter(x => !x.semFonte), n = previstos().length;
-    if (conferir.length) return abrirConferencia(conferir, { nome: 'Proventos e eventos da brapi.dev', arquivo: 'brapi.dev', falhas });
+    if (conferir.length) return abrirConferencia(conferir, { nome: 'Proventos e eventos anunciados', arquivo: 'B3 e brapi.dev', falhas });
     aviso(erros.length ? erros.slice(0, 2).map(x => x.texto).join(' ') : n ? `Atualizado: ${n} ${n === 1 ? 'pagamento' : 'pagamentos'} a receber.` : 'Nenhum pagamento novo nas empresas consultadas.', { erro: Boolean(erros.length) });
   } finally { el.disabled = false; el.textContent = 'Buscar anunciados'; }
 };
 /** Ao abrir a tela, consulta no máximo duas vezes por dia. */
 let procurando = false;
 export async function aposMontar() {
-  const a = estado.meta.anunciados; if (procurando || demo() || !navigator.onLine || !lista('operacao').length || (a?.semFonte && Date.now() - new Date(a.em) < 12 * 3600e3)) return;
+  const a = estado.meta.anunciados; if (procurando || demo() || !navigator.onLine || !lista('operacao').length || (a?.versao === VERSAO && Date.now() - new Date(a.em) < 12 * 3600e3)) return;
   procurando = true;
   try { await consultar(); } catch (e) { console.warn('Anunciados:', e.message); } finally { procurando = false; }
 }

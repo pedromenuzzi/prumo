@@ -41,12 +41,13 @@ Para conhecer o app antes, use **Ver demonstração**. Os ativos e preços são 
 | B3 · Negociação | .xlsx, .csv | compras e vendas |
 | B3 · Movimentação | .xlsx, .csv | Tesouro Direto, proventos, aluguel recebido, desdobramentos, grupamentos, bonificações, trocas de código e direitos vendidos |
 | B3 · Proventos recebidos ou a receber | .xlsx, .csv | proventos |
+| Conta global do Inter, extrato mensal | .pdf ou .zip com vários | compras, vendas, dividendos com imposto retido e preço do fim de cada mês |
 | Modelo do Prumo | .csv | compras, vendas e proventos, inclusive do exterior |
 | Planilha própria | .xlsx, .csv | compras e vendas; você indica as colunas |
 | Open Finance | .json gerado por `ferramentas/pluggy.mjs` | compras, vendas e proventos |
 | Preços | COTAHIST .zip ou .txt, .csv, .xlsx | fechamentos passados |
 
-O limite das planilhas é de 20 MB. PDF, nota de corretagem e .xls antigo não são aceitos.
+O limite das planilhas é de 20 MB. Nota de corretagem, outros PDFs e .xls antigo não são aceitos.
 
 Lançamentos que já existem aparecem como "possível duplicidade" e ficam desmarcados. Uma importação inteira pode ser desfeita.
 
@@ -56,8 +57,9 @@ Lançamentos que já existem aparecem como "possível duplicidade" e ficam desma
 |---|---|---|---|
 | Cotação da B3 | lista pública da [brapi.dev](https://brapi.dev) | não | nada sobre a sua carteira |
 | Cotação da B3 com hora e 3 meses de histórico | brapi.dev com token gratuito | opcional | códigos dos seus ativos |
-| Proventos anunciados de PETR4, VALE3, ITUB4 e MGLU3 | brapi.dev | não | nada sobre a sua carteira: pede sempre os quatro |
-| Proventos anunciados dos demais | brapi.dev, plano pago | opcional | códigos dos seus ativos |
+| Proventos anunciados de ações e units | página pública da B3, copiada para `dados/proventos` por uma rotina diária no GitHub | não | nada sobre a sua carteira: o arquivo traz todas as empresas |
+| Desdobramentos e proventos mais antigos de PETR4, VALE3, ITUB4 e MGLU3 | brapi.dev | não | nada sobre a sua carteira: pede sempre os quatro |
+| Proventos anunciados de FIIs, ETFs e BDRs | brapi.dev, plano pago | opcional | códigos dos seus ativos |
 | CDI e IPCA | [Banco Central](https://api.bcb.gov.br) | não | data da sua primeira operação |
 | Ibovespa, small caps, dividendos e S&P 500 | preço dos ETFs BOVA11, SMAL11, DIVO11 e IVVB11 | não | nada |
 | Tesouro Direto | lista oficial do [Tesouro Nacional](https://www.tesourotransparente.gov.br/ckan/dataset/taxas-dos-titulos-ofertados-pelo-tesouro-direto), copiada para este repositório | não | só os anos consultados |
@@ -150,6 +152,8 @@ O Mac passa a buscar todo dia, meia hora depois de a Pluggy atualizar os dados, 
 O app é formado só por arquivos estáticos e está no GitHub Pages, a partir da branch `main`. O código não contém nenhum dado da carteira, e o `.gitignore` impede que planilhas e backups sejam publicados.
 
 Uma rotina do GitHub (`.github/workflows/tesouro.yml`) atualiza `dados/tesouro` nos dias úteis, com os preços de todos os títulos do Tesouro. Ela não usa nenhum dado seu. Para desligar, abra a aba **Actions › Preços do Tesouro** e escolha **Disable workflow**.
+
+Outra rotina (`.github/workflows/proventos.yml`) consulta uma vez por dia a página pública da B3 e guarda em `dados/proventos` o que todas as empresas anunciaram. A página não é uma API oficial: se a B3 mudar o formato, a rotina falha sem gravar nada, e o GitHub avisa por e-mail. Para desligar, use **Actions › Proventos da B3**.
 
 Depois de mudar qualquer arquivo, gere uma nova versão antes de publicar. Sem isso, os aparelhos continuam com a antiga:
 

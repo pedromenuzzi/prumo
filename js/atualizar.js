@@ -9,6 +9,7 @@ import * as td from './fontes/twelvedata.js';
 import { ptax, serieDoBC } from './fontes/bcb.js';
 import { REFERENCIAS } from './motor/indices.js';
 import { precosDoAno } from './fontes/tesouro.js';
+import { anunciadosNaB3 } from './fontes/proventos.js';
 import { anosQueFaltam } from './motor/tesouro.js';
 
 export const chaves = () => estado.meta.chaves ?? {};
@@ -168,9 +169,9 @@ export function jaRegistrado(d, ativoId, proventos, dia = hoje()) {
 
 /** Pagamentos anunciados pelas empresas que ainda não estão na carteira. São previsão: aparecem em “A receber”, mas não viram lançamento. */
 export const aReceber = (propostas, proventos, dia = hoje()) => (propostas ?? []).filter(p => p.destino === 'provento' && p.dados.dataPagamento && p.dados.dataPagamento >= dia && !jaRegistrado(p.dados, `B3:${p.dados.ticker}`, proventos, dia))
-  .map(p => ({ ...p.dados, id: null, ativoId: `B3:${p.dados.ticker}`, status: 'anunciado', fonte: 'brapi.dev' }));
+  .map(p => ({ ...p.dados, id: null, ativoId: `B3:${p.dados.ticker}`, status: 'anunciado', fonte: p.fonte ?? 'brapi.dev' }));
 
-/** Proventos e eventos publicados pela brapi, como propostas a conferir. Nada é gravado aqui. */
+/** Proventos anunciados na B3 e, onde ela não cobre, na brapi, que também traz desdobramentos. São propostas a conferir: nada é gravado aqui. */
 export async function buscarProventos(progresso = () => {}) {
   const { brapi: token } = chaves(), propostas = [], falhas = [];
   const ativos = mapa('ativo'), eventos = lista('evento'), calc = calcular({ ativos, operacoes: lista('operacao'), eventos, proventos: lista('provento') });
@@ -179,11 +180,15 @@ export async function buscarProventos(progresso = () => {}) {
   const alvos = [...calc.values()].filter(e => e.ativo.mercado === 'B3' && (e.q > 1e-8 || (e.linha.at(-1)?.data ?? '') > limite));
   // Sem token, só estes códigos respondem. Pede sempre todos: assim a consulta não revela quais você tem.
   if (!token) await Promise.allSettled(brapi.LIVRES.filter(t => !alvos.some(e => e.ativo.ticker === t)).map(t => brapi.proventos(t, token, 'acao', hoje())));
+  let b3 = null; try { b3 = await anunciadosNaB3(); } catch (e) { falhas.push({ id: null, texto: e.message }); }
   let n = 0;
   for (const [i, e] of alvos.entries()) {
     const a = e.ativo; progresso(i, alvos.length, a.ticker);
-    if (!token && !brapi.LIVRES.includes(a.ticker)) { falhas.push({ id: a.id, semFonte: true, texto: `${a.ticker}: precisa de token da brapi com plano que inclua proventos.` }); continue; }
-    let r; try { r = await brapi.proventos(a.ticker, token, a.classe, primeiraData(a.id) ?? hoje()); } catch (x) { falhas.push({ id: a.id, texto: `${a.ticker}: ${x.message}` }); if ([401, 429, 'rede'].includes(x.codigo)) break; continue; }
+    const naB3 = b3?.cobre(a.ticker) ? b3.de(a.ticker) : null, naBrapi = token || brapi.LIVRES.includes(a.ticker); let r = { dinheiro: [], acoes: [] };
+    if (!naB3 && !naBrapi) { falhas.push({ id: a.id, semFonte: true, texto: `${a.ticker}: a B3 não lista proventos deste tipo de ativo na página de empresas. Precisa de token da brapi.` }); continue; }
+    if (naBrapi) try { r = await brapi.proventos(a.ticker, token, a.classe, primeiraData(a.id) ?? hoje()); } catch (x) { if (!naB3) { falhas.push({ id: a.id, texto: `${a.ticker}: ${x.message}` }); if ([401, 429, 'rede'].includes(x.codigo)) break; continue; } }
+    // Onde a B3 cobre, vale ela; a brapi só completa o que é mais antigo.
+    if (naB3) r = { ...r, dinheiro: [...naB3, ...r.dinheiro.filter(p => p.dataPagamento && p.dataPagamento < b3.desde)] };
     for (const p of r.dinheiro) {
       const q = p.dataCom ? situacaoEm(e, p.dataCom).q : 0;
       if (!(q > 0) || !(p.valor > 0)) continue;
@@ -192,7 +197,7 @@ export async function buscarProventos(progresso = () => {}) {
       const imposto = p.tipo === 'jcp' ? Math.round(bruto * aliquotaJcp(p.dataPagamento ?? hoje()) * 100) / 100 : 0;
       if (jaRegistrado({ tipo: p.tipo, dataPagamento: p.dataPagamento, valorBruto: bruto }, a.id, lista('provento'))) continue;
       propostas.push({ n: ++n, destino: 'provento', erros: p.dataPagamento ? [] : ['A empresa ainda não informou a data de pagamento.'], avisos: [`${p.prazoMaximo ? 'A empresa informou só o prazo máximo do pagamento. ' : ''}${p.dataPagamento <= hoje() ? 'Entra como anunciado: confirme o recebimento depois de conferir o extrato.' : ''}`.trim()].filter(Boolean),
-        original: `brapi.dev · data-com ${p.dataCom} · R$ ${unit} por ação`, dados: { ticker: a.ticker, mercado: 'B3', tipo: p.tipo, status: 'anunciado', dataCom: p.dataCom, dataPagamento: p.dataPagamento, quantidade: q, valorUnitario: unit, valorBruto: bruto, imposto, conta: contaDe(a.id) } });
+        fonte: naB3 ? 'B3' : 'brapi.dev', original: `${naB3 ? 'B3' : 'brapi.dev'} · data-com ${p.dataCom} · R$ ${unit} por ação`, dados: { ticker: a.ticker, mercado: 'B3', tipo: p.tipo, status: 'anunciado', dataCom: p.dataCom, dataPagamento: p.dataPagamento, quantidade: q, valorUnitario: unit, valorBruto: bruto, imposto, conta: contaDe(a.id) } });
     }
     for (const x of r.acoes) {
       const dataEx = x.dataEx ?? (x.dataCom && somarDias(x.dataCom, 1));

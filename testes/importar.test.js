@@ -131,7 +131,7 @@ test('venda sem saldo é sinalizada na simulação', async () => {
   assert.equal(ps[1].situacao, 'atencao'); assert.match(ps[1].checagens[0], /havia só 10/);
 });
 test('arquivos não aceitos explicam o que fazer', async () => {
-  await assert.rejects(lerArquivo(new Blob(['%PDF-1.7 ...'])), /PDF não é aceito/);
+  assert.deepEqual((await lerArquivo(new Blob(['%PDF-1.7 ...']))).pdfs[0].paginas, []); // sem texto legível: a tela recusa
   await assert.rejects(lerArquivo(new Blob([new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0, 0, 0, 0])])), /\.xls antigo/);
   await assert.rejects(lerArquivo(new Blob([])), /vazio/);
 });

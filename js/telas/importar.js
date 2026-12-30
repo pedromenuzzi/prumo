@@ -5,6 +5,8 @@ import { visao } from '../visao.js';
 import { lerArquivo } from '../importar/planilha.js';
 import { cobertura, novidades, compararPosicoes, contaProvavel } from '../importar/banco.js';
 import { identificar, propor, proporPluggy, CAMPOS, codigoNoMercado, TIPOS_RENDA } from '../importar/reconhecer.js';
+import { lerExtrato, proporGlobal } from '../importar/global.js';
+import { situacaoEm } from '../motor/posicoes.js';
 import { conferir, idDoAtivo } from '../importar/conferir.js';
 import { MERCADOS } from '../motor/alocacao.js';
 import { noCatalogo, novoAtivo, TIPOS_EVENTO, TIPOS_PROVENTO } from '../formularios.js';
@@ -15,8 +17,8 @@ export const voltar = '#/operacoes';
 let s = null, fila = [], mostrar = 'todas', limite = 60;
 
 /** Usado também pela busca de proventos: qualquer lista de propostas passa pela mesma conferência. */
-export function abrirConferencia(propostas, { nome, arquivo, falhas = [], banco = false }) {
-  s = { nome, arquivo, propostas, falhas, banco }; limite = 60; rever(); mostrar = banco ? 'todas' : primeiroGrupo(); location.hash = '#/importar'; acoes.redesenhar();
+export function abrirConferencia(propostas, { nome, arquivo, falhas = [], banco = false, precos = null }) {
+  s = { nome, arquivo, propostas, falhas, banco, precos }; limite = 60; rever(); mostrar = banco ? 'todas' : primeiroGrupo(); location.hash = '#/importar'; acoes.redesenhar();
 }
 const contexto = () => ({ ativos: mapa('ativo'), operacoes: lista('operacao'), eventos: lista('evento'), proventos: lista('provento'), previstos: aReceber(estado.meta.anunciados?.propostas, lista('provento'), ''), conhecido: noCatalogo, cobertoAte: cobertura([...lista('operacao'), ...lista('provento')]), cambioEm: (m, d) => visao({}).precos.cambio(m, d) });
 function rever() { conferir(s.propostas, contexto()); }
@@ -59,6 +61,8 @@ export function avisoDoBanco() {
 /** Vários arquivos de uma vez: a Negociação sempre primeiro, porque os eventos dependem das compras. */
 async function receberVarios(arquivos) {
   const lidos = []; s = null; fila = [];
+  // Vários PDFs formam um extrato só: um mês explica o outro.
+  const pdfs = [...arquivos].filter(a => /\.pdf$/i.test(a.name)); if (pdfs.length > 1) { const r = []; for (const a of pdfs) r.push(...(await lerArquivo(a)).pdfs); receberPdfs(r, `${pdfs.length} arquivos`); lidos.push(s); s = null; arquivos = [...arquivos].filter(a => !pdfs.includes(a)); }
   for (const a of arquivos) try { await receber(a); if (s) lidos.push(s); s = null; } catch (e) { s = null; throw arquivos.length > 1 ? new Error(`${a.name}: ${e.message}`) : e; }
   if (!lidos.length) return;
   lidos.sort((a, b) => ordem(a) - ordem(b));
@@ -69,6 +73,7 @@ const ordem = x => ({ negociacao: 0, movimentacao: 2 })[x.abas?.[x.aba].ident.ti
 async function receber(arquivo) {
   if (demo()) throw new Error('Saia da demonstração antes de importar os seus dados.');
   const r = await lerArquivo(arquivo);
+  if (r.formato === 'PDF') return receberPdfs(r.pdfs, arquivo.name);
   if (r.formato === 'JSON') {
     if (r.json?.formato === 'prumo-backup') { location.hash = '#/ajustes/backup'; return aviso('Este arquivo é um backup: use “Restaurar backup”.'); }
     if (r.json?.formato !== 'prumo-pluggy' || !Array.isArray(r.json.transacoes)) throw new Error('Este JSON não é um arquivo conhecido pelo Prumo.');
@@ -78,6 +83,13 @@ async function receber(arquivo) {
   const abas = r.abas.map(a => ({ ...a, ident: identificar(a.linhas) })).filter(a => a.linhas.length > a.ident.cabecalho + 1);
   if (!abas.length) throw new Error('Não encontrei linhas de dados no arquivo.');
   s = { arquivo: arquivo.name, formato: r.formato, abas, aba: Math.max(0, abas.findIndex(a => a.ident.tipo !== 'generico')), decimal: 'auto' };
+}
+function receberPdfs(pdfs, nome) {
+  if (demo()) throw new Error('Saia da demonstração antes de importar os seus dados.');
+  const lidos = pdfs.map(p => ({ nome: p.nome, extrato: lerExtrato(p.paginas) })), extratos = lidos.map(x => x.extrato).filter(Boolean), fora = lidos.filter(x => !x.extrato);
+  if (!extratos.length) throw new Error('Não reconheci este PDF. Por enquanto, só os extratos mensais da conta global do Inter são aceitos nesse formato.');
+  const { calc } = visao({}), r = proporGlobal(extratos, (ticker, data) => situacaoEm(calc.get(`EUA:${ticker}`) ?? { linha: [] }, data).q);
+  abrirConferencia(r.propostas, { nome: `Inter, conta global: ${f.data(r.periodo[0])} a ${f.data(r.periodo[1])}`, arquivo: nome, precos: r.precos, falhas: fora.map(x => ({ texto: `${x.nome}: não é um extrato mensal da conta global.` })) });
 }
 function prepararAba() {
   const a = s.abas[s.aba]; s.mapa = { ...a.ident.mapa }; s.nome = a.ident.nome; s.propostas = null;
@@ -110,9 +122,9 @@ export function montar() {
   return conferencia();
 }
 const inicio = () => html`<div class="pilha">
-  <section class="cartao"><div class="soltar" data-soltar>${icone('importar')}<h2>Escolha as planilhas</h2><p class="suave">CSV ou Excel (.xlsx), até 20 MB. Dá para abrir a Negociação e a Movimentação de uma vez. Nada é gravado antes de você conferir.</p><label class="botao primario">Escolher arquivos<input type="file" multiple class="so-leitor" data-acao="escolherArquivo" accept=".csv,.xlsx,.txt,.json,text/csv,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label></div></section>
+  <section class="cartao"><div class="soltar" data-soltar>${icone('importar')}<h2>Escolha os arquivos</h2><p class="suave">Excel (.xlsx), CSV ou o extrato da conta global do Inter em PDF, até 20 MB. Dá para abrir vários de uma vez. Nada é gravado antes de você conferir.</p><label class="botao primario">Escolher arquivos<input type="file" multiple class="so-leitor" data-acao="escolherArquivo" accept=".csv,.xlsx,.txt,.json,.pdf,.zip,application/pdf,application/zip,text/csv,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label></div></section>
   <section class="cartao"><header><h2>Como baixar da B3</h2></header><div class="texto"><ol><li>Entre em <b>investidor.b3.com.br</b> pelo seu navegador. O Prumo nunca pede essa senha.</li><li>Em <b>Extratos</b>, abra <b>Negociação</b>, escolha o período inteiro e baixe em Excel. É a fonte das compras e vendas.</li><li>Abra também <b>Movimentação</b> e baixe em Excel. Dela saem proventos, desdobramentos, bonificações e trocas de código.</li><li>Abra os dois arquivos aqui. O Prumo começa pela Negociação.</li></ol><p class="mini suave">Um arquivo de cada basta, mesmo para vários anos. A Negociação não traz corretagem: acrescente as taxas depois, se houver.</p></div></section>
-  <section class="cartao"><header><h2>Formatos aceitos</h2></header><div class="texto"><ul><li><b>B3 · Negociação</b>, <b>Movimentação</b> e <b>Proventos recebidos</b> ou <b>a receber</b> (.xlsx ou .csv): reconhecidos sozinhos.</li><li><b>Modelo do Prumo</b> (.csv): serve para compras, vendas e proventos, inclusive do exterior. <button class="link" data-acao="baixarModelo">Baixar modelo</button></li><li><b>Planilha própria</b>: se tiver data, ativo, quantidade e preço, você diz qual coluna é qual.</li><li><b>Open Finance</b>: arquivo gerado no seu computador pela ferramenta da Pluggy. <a href="#/ajustes/conexoes">Como funciona</a></li></ul><p class="mini suave">PDF, notas de corretagem e .xls antigo não são aceitos.</p></div></section></div>`;
+  <section class="cartao"><header><h2>Formatos aceitos</h2></header><div class="texto"><ul><li><b>B3 · Negociação</b>, <b>Movimentação</b> e <b>Proventos recebidos</b> ou <b>a receber</b> (.xlsx ou .csv): reconhecidos sozinhos.</li><li><b>Conta global do Inter</b> (.pdf ou .zip): extratos mensais. Traz compras, vendas, dividendos e o preço do fim de cada mês.</li><li><b>Modelo do Prumo</b> (.csv): serve para compras, vendas e proventos, inclusive do exterior. <button class="link" data-acao="baixarModelo">Baixar modelo</button></li><li><b>Planilha própria</b>: se tiver data, ativo, quantidade e preço, você diz qual coluna é qual.</li><li><b>Open Finance</b>: arquivo gerado no seu computador pela ferramenta da Pluggy. <a href="#/ajustes/conexoes">Como funciona</a></li></ul><p class="mini suave">Notas de corretagem, outros PDFs e .xls antigo não são aceitos.</p></div></section></div>`;
 
 function mapeamento() {
   const a = s.abas[s.aba], cab = a.linhas[a.ident.cabecalho] ?? [], amostra = a.linhas.slice(a.ident.cabecalho + 1, a.ident.cabecalho + 5), n = Math.max(...a.linhas.slice(0, 30).map(l => l.length)), nome = i => String(cab[i] || `Coluna ${i + 1}`);
@@ -128,13 +140,15 @@ const GRUPOS = { todas: p => p.situacao !== 'ignorar', ok: p => p.situacao === '
 const visiveis = () => s.propostas.filter(GRUPOS[mostrar]);
 function conferencia() {
   const conta = k => s.propostas.filter(GRUPOS[k]).length, marcadas = s.propostas.filter(p => p.incluir).length, dup = s.propostas.filter(p => p.duplicata && !p.incluir).length, liq = s.propostas.filter(p => p.liquidacao && p.situacao === 'atencao' && !p.incluir).length, conferirAinda = s.propostas.filter(p => p.incluir && p.situacao === 'atencao').length;
+  // Nada a fazer: o banco não trouxe novidade, ou todos os lançamentos do extrato já existem.
+  const nada = s.banco ? !conta('todas') : Boolean(s.precos) && s.propostas.every(p => p.situacao === 'ignorar' || (p.duplicata && !p.incluir));
   if (!conta(mostrar)) mostrar = 'todas';
   const v = visiveis();
   const abas = [['todas', 'Todas'], ['ok', 'Prontas'], ['atencao', 'Conferir'], ['erro', 'Com erro'], ['ignorar', 'Ignoradas']].filter(([k]) => conta(k)), selecionaveis = v.filter(p => ['ok', 'atencao'].includes(p.situacao));
   return html`<div class="pilha">
     <section class="cartao"><p><b>${s.nome}</b><br><span class="mini suave">${s.arquivo} · ${s.propostas.length} linhas</span></p>${s.abas?.length > 1 ? html`<div style="margin-top:12px">${seletorDeAba()}</div>` : ''}
-      <p style="margin-top:12px">${s.banco && !conta('todas') ? html`<b>Nada novo.</b> Tudo o que veio do banco já está na sua carteira.` : html`<b>${marcadas}</b> ${marcadas === 1 ? 'lançamento será gravado' : 'lançamentos serão gravados'}.`}${dup ? ` ${dup} ${dup === 1 ? 'possível duplicidade ficou desmarcada' : 'possíveis duplicidades ficaram desmarcadas'}.` : ''}${liq ? ` ${liq} ${liq === 1 ? 'liquidação ficou desmarcada' : 'liquidações ficaram desmarcadas'}: importe a Negociação ou marque-as se este for seu único arquivo.` : ''}${conferirAinda ? ` ${conferirAinda} ${conferirAinda === 1 ? 'marcado tem aviso: confira' : 'marcados têm avisos: confira'} antes de gravar.` : ''}${conta('erro') ? ` ${conta('erro')} com erro não ${conta('erro') === 1 ? 'entra' : 'entram'} até ${conta('erro') === 1 ? 'ser corrigida' : 'serem corrigidas'}.` : ''}</p>
-      <div class="linha" style="margin-top:14px">${s.banco && !conta('todas') ? '' : html`<button class="botao primario" data-acao="gravarImportacao" ${marcadas ? '' : html`disabled`}>Gravar ${marcadas}</button>`}${s.abas?.[s.aba].ident.tipo === 'generico' ? html`<button class="botao" data-acao="voltarAoMapa">Rever colunas</button>` : ''}${s.banco && s.propostas.some(p => p.situacao !== 'ignorar' && !p.duplicata && !p.antiga) ? html`<button class="botao" data-acao="dispensarDoBanco">Dispensar todos</button>` : ''}<button class="botao" data-acao="recomecarImportacao">${s.banco && !conta('todas') ? 'Fechar' : 'Cancelar'}</button></div></section>
+      <p style="margin-top:12px">${nada ? html`<b>Nada novo.</b> Tudo o que veio ${s.banco ? 'do banco' : 'no extrato'} já está na sua carteira.` : html`<b>${marcadas}</b> ${marcadas === 1 ? 'lançamento será gravado' : 'lançamentos serão gravados'}.`}${dup && !nada ? ` ${dup} ${dup === 1 ? 'possível duplicidade ficou desmarcada' : 'possíveis duplicidades ficaram desmarcadas'}.` : ''}${liq ? ` ${liq} ${liq === 1 ? 'liquidação ficou desmarcada' : 'liquidações ficaram desmarcadas'}: importe a Negociação ou marque-as se este for seu único arquivo.` : ''}${conferirAinda ? ` ${conferirAinda} ${conferirAinda === 1 ? 'marcado tem aviso: confira' : 'marcados têm avisos: confira'} antes de gravar.` : ''}${conta('erro') ? ` ${conta('erro')} com erro não ${conta('erro') === 1 ? 'entra' : 'entram'} até ${conta('erro') === 1 ? 'ser corrigida' : 'serem corrigidas'}.` : ''}</p>
+      <div class="linha" style="margin-top:14px">${nada ? '' : html`<button class="botao primario" data-acao="gravarImportacao" ${marcadas ? '' : html`disabled`}>Gravar ${marcadas}</button>`}${s.abas?.[s.aba].ident.tipo === 'generico' ? html`<button class="botao" data-acao="voltarAoMapa">Rever colunas</button>` : ''}${s.banco && s.propostas.some(p => p.situacao !== 'ignorar' && !p.duplicata && !p.antiga) ? html`<button class="botao" data-acao="dispensarDoBanco">Dispensar todos</button>` : ''}<button class="botao" data-acao="recomecarImportacao">${nada ? 'Fechar' : 'Cancelar'}</button></div></section>
     ${seguinte()}${saldosDaB3()}
     ${s.falhas?.length ? nota(html`<p>Alguns ativos não foram consultados:</p><ul>${s.falhas.slice(0, 8).map(x => html`<li>${x.texto}</li>`)}</ul>`, 'alerta') : ''}
     <section class="cartao"><header><div class="segmentos" role="group" aria-label="Mostrar">${abas.map(([k, t]) => html`<button data-acao="mostrarPropostas" data-v="${k}" aria-pressed="${String(k === mostrar)}">${t} (${conta(k)})</button>`)}</div>${selecionaveis.length ? html`<label class="marcar mini"><input type="checkbox" data-acao="marcarTodas" ${selecionaveis.every(p => p.incluir) ? html`checked` : ''}> Marcar todas as visíveis</label>` : ''}</header>
@@ -150,7 +164,7 @@ function saldosDaB3() {
   const l = s.propostas.filter(p => p.saldoB3 && p.saldoCarteira != null); if (!l.length) return '';
   const vendido = t => [...lista('evento'), ...s.propostas.filter(p => p.destino === 'evento').map(p => ({ ...p.dados, ativoId: p.ativoId }))].some(e => e.tipo === 'descoberto' && e.ativoId === `B3:${t}`);
   const ruins = l.filter(p => Math.abs(p.saldoB3 - p.saldoCarteira) > 1e-6);
-  return nota(html`<p><b>Conferência com a B3:</b> ${ruins.length ? `${l.length - ruins.length} de ${l.length} saldos batem` : `os ${l.length} saldos informados no extrato batem`} com a sua carteira.</p>${ruins.length ? html`<ul>${ruins.slice(0, 6).map(p => html`<li>${p.dados.destinoTicker ?? p.dados.ticker} em ${f.data(p.dados.data)}: a B3 mostrava ${f.quantidade(p.saldoB3)}, a carteira tem ${f.quantidade(p.saldoCarteira)}.${vendido(p.dados.destinoTicker ?? p.dados.ticker) ? ' A diferença vem da venda a descoberto.' : ''}</li>`)}</ul>` : ''}`, ruins.length ? 'alerta' : undefined);
+  return nota(html`<p><b>Conferência com ${l[0].deQuem ? 'o extrato' : 'a B3'}:</b> ${ruins.length ? `${l.length - ruins.length} de ${l.length} saldos batem` : `os ${l.length} saldos informados no extrato batem`} com a sua carteira.</p>${ruins.length ? html`<ul>${ruins.slice(0, 6).map(p => html`<li>${p.dados.destinoTicker ?? p.dados.ticker} em ${f.data(p.dados.data)}: ${p.deQuem ? 'o extrato' : 'a B3'} mostrava ${f.quantidade(p.saldoB3)}, a carteira tem ${f.quantidade(p.saldoCarteira)}.${vendido(p.dados.destinoTicker ?? p.dados.ticker) ? ' A diferença vem da venda a descoberto.' : ''}</li>`)}</ul>` : ''}`, ruins.length ? 'alerta' : undefined);
 }
 function resumo(p) {
   const d = p.dados, cod = mapa('ativo').get(p.ativoId)?.moeda ?? d.moeda ?? (d.mercado === 'EUA' ? 'USD' : 'BRL'), t = d.ticker || '?';
@@ -203,13 +217,15 @@ acoes.gravarImportacao = async (_, el) => {
   const origem = { tipo: 'importacao', arquivo: s.arquivo, formato: s.nome, em: new Date().toISOString(), lote: crypto.randomUUID() }, salvar = [], novos = new Set(), excluir = [];
   for (const p of escolhidas) {
     const { ticker, mercado, moeda, quantidadeRecebida, destinoTicker, ...dados } = p.dados, id = idDoAtivo(p.dados);
-    for (const t of [ticker, destinoTicker]) if (t && !mapa('ativo').has(`${mercado}:${t}`) && !novos.has(`${mercado}:${t}`)) { novos.add(`${mercado}:${t}`); salvar.push(['ativo', novoAtivo(mercado, t, moeda)]); }
+    for (const t of [ticker, destinoTicker]) if (t && !mapa('ativo').has(`${mercado}:${t}`) && !novos.has(`${mercado}:${t}`)) { novos.add(`${mercado}:${t}`); salvar.push(['ativo', { ...novoAtivo(mercado, t, moeda), ...p.cadastro }]); }
     if (p.substitui) excluir.push(['provento', p.substitui]);
     salvar.push([p.destino, { ...dados, ativoId: id, origem: { ...origem, linha: p.n } }]);
   }
   // O que você viu e não quis não volta a ser oferecido.
   if (s.banco) salvar.push(...dispensar(p => p.situacao !== 'erro'));
   await aplicar({ salvar, excluir });
+  // Preço de fim de mês do extrato: vale onde não há outro.
+  if (s.precos) await gravarMercado({ series: Object.fromEntries(Object.entries(s.precos).filter(([id]) => mapa('ativo').has(id)).map(([id, l]) => [id, Object.fromEntries(Object.entries(l).filter(([d]) => !estado.series.get(id)?.pontos[d]))])) });
   if (fila.length) {
     [s, ...fila] = fila; aviso(`${escolhidas.length} lançamentos gravados. Agora confira ${s.arquivo}.`);
     scrollTo(0, 0); if (s.abas) prepararAba(); else { rever(); acoes.redesenhar(); } return;
