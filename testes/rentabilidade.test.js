@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ATIVOS, compra, venda, evento, provento, serie, montar, perto } from './apoio.js';
-import { perimetroDeTitulos, perimetroComCaixa, periodo, ponderadaPeloDinheiro, ultimaSessao, decompor } from '../js/motor/rentabilidade.js';
+import { perimetroDeTitulos, perimetroComCaixa, periodo, semOsQueFaltam, ponderadaPeloDinheiro, ultimaSessao, decompor } from '../js/motor/rentabilidade.js';
 import { lancamentosDeCaixa, saldoPorMoeda, saldosInformados } from '../js/motor/caixa.js';
 
 const A = 'B3:AAAA3', B = 'B3:BBBB4', U = 'EUA:USUS';
@@ -138,4 +138,19 @@ test('sem posição no período não há retorno; venda a descoberto isolada nã
   assert.equal(periodo(per, '2025-12-31', '2026-12-30', '2026-12-30'), null);
   const tudo = periodo(per, null, '2026-12-30', '2026-12-30');
   perto(assert, tudo.resultado, 17 * (16.38 - 16.06)); assert.equal(tudo.mwr.valor, null); assert.equal(tudo.twr.valor, null);
+});
+
+test('ativo sem fechamentos fica de fora, com nome, em vez de travar a conta', () => {
+  const operacoes = [compra('B3:AAAA3', '2025-01-02', 100, 10), compra('B3:FFFF11', '2025-02-03', 2, 100), compra('B3:AAAA3', '2025-03-03', 10, 12)];
+  const series = { 'B3:AAAA3': serie({ '2025-01-02': 10, '2025-01-31': 11, '2025-02-28': 11.5, '2025-03-03': 12, '2025-03-31': 13 }) };
+  const m = montar({ operacoes, series }), dados = { estados: m.estados, precos: m.precos, hoje: '2025-12-30' };
+  const r = periodo(perimetroDeTitulos(m.estados, m.precos, '2025-12-30'), null, '2025-03-31', '2025-12-30');
+  assert.equal(r.twr.valor, null);
+  const q = semOsQueFaltam(dados, null, '2025-03-31', r.twr.faltando);
+  const so = montar({ operacoes: operacoes.filter(o => o.ativoId === 'B3:AAAA3'), series }), igual = periodo(perimetroDeTitulos(so.estados, so.precos, '2025-12-30'), null, '2025-03-31', '2025-12-30');
+  assert.deepEqual(q.fora, ['B3:FFFF11']); perto(assert, q.twr.valor, igual.twr.valor); perto(assert, q.resultado, igual.resultado);
+  perto(assert, q.parte, 200 / 1200); // maior peso no custo, em 03/02
+  assert.equal(semOsQueFaltam(dados, null, '2025-03-31', r.twr.faltando, 0.1), null); // pesa demais: não representa a carteira
+  assert.equal(semOsQueFaltam(dados, null, '2025-03-31', [{ id: 'FX:USD', data: '2025-02-03' }]), null);
+  assert.equal(semOsQueFaltam({ ...dados, trocas: [['B3:FFFF11', 'B3:AAAA3']] }, null, '2025-03-31', r.twr.faltando), null); // a troca leva o par junto
 });

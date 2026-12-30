@@ -29,7 +29,7 @@ Instale antes de importar. O iPhone separa os dados do app instalado dos dados d
 2. No Prumo, vá em **Importar** e escolha os dois arquivos. A Negociação é conferida primeiro.
 3. Confira a lista, corrija o que estiver marcado e grave. Nada entra antes disso. A tela também compara a carteira com os saldos que a B3 informa no extrato.
 4. Para o que não está na B3, registre à mão ou use o modelo CSV, que se baixa na mesma tela.
-5. Para ter a rentabilidade ponderada pelo tempo desde o início, abra em **Ajustes › Histórico de preços** o arquivo COTAHIST do site da B3.
+5. Para ter a rentabilidade por período e o gráfico de evolução, baixe do site da B3 os arquivos COTAHIST dos anos em que você investiu (de 70 a 115 MB cada) e abra todos juntos em **Ajustes › Histórico de preços**. O Prumo guarda só os preços dos seus ativos.
 6. Faça um backup em **Ajustes › Backup e exportação**.
 
 Para conhecer o app antes, use **Ver demonstração**. Os ativos e preços são fictícios e ficam em um banco separado do seu.

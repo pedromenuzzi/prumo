@@ -4,7 +4,7 @@ export const voltar = '#/ajustes';
 
 export const explicacaoDosMetodos = () => html`<div class="texto">
   <p>Comparar o patrimônio de hoje com o de ontem engana: um aporte aumenta o patrimônio sem render nada. Por isso todo cálculo separa o dinheiro que você colocou ou tirou do que os ativos renderam.</p>
-  <h3>Ponderada pelo tempo (TWR)</h3><p>A história é cortada em cada dia com entrada ou saída de dinheiro. Calcula-se o retorno de cada trecho e multiplicam-se todos. Exige o fechamento da véspera e do dia de cada compra. Se faltar algum, o Prumo mostra “indisponível” e diz o que falta, em vez de estimar.</p>
+  <h3>Ponderada pelo tempo (TWR)</h3><p>A história é cortada em cada dia com entrada ou saída de dinheiro. Calcula-se o retorno de cada trecho e multiplicam-se todos. Exige o fechamento da véspera e do dia de cada compra. O Prumo não estima fechamentos que faltam. Se eles são de poucos ativos, calcula os demais e escreve ao lado quem ficou de fora. Se eles pesam mais da metade da carteira, mostra “indisponível”.</p>
   <h3>Ponderada pelo dinheiro (MWR ou TIR)</h3><p>É a taxa única que, aplicada a cada aporte desde a sua data, chega ao valor de hoje. O número mostrado é o acumulado do período; a versão ao ano aparece a partir de 365 dias.</p>
   <h3>O que conta como entrada e saída</h3><p>Sem controle de caixa: compras (com taxas) entram; vendas (menos taxas) e proventos recebidos saem. Com caixa controlado: só aportes e retiradas contam, e o dinheiro parado faz parte da carteira.</p>
   <p>Entradas valem desde o começo do dia e saídas, no fim. O provento conta na data do pagamento, então pode haver uma queda temporária entre a data ex e o pagamento.</p></div>`;

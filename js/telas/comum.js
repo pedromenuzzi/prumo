@@ -39,6 +39,8 @@ export function explicarFalta(faltando) {
   const itens = [...porId].map(([id, ds]) => `${nomeDe(id)} (${ds.slice(0, 3).map(f.data).join(', ')}${ds.length > 3 ? ` e mais ${ds.length - 3} ${ds.length === 4 ? 'data' : 'datas'}` : ''})`);
   return itens.length > 6 ? `${itens.slice(0, 6).join('; ')} e mais ${itens.length - 6} ativos` : itens.join('; ');
 }
+/** "sem AAAA3, BBBB4": acompanha todo número calculado sem os ativos que não têm fechamentos. */
+export const semQuem = p => { const n = p.fora.map(nomeDe); return `sem ${n.length > 3 ? `${n.slice(0, 2).join(', ')} e mais ${n.length - 2}` : n.length > 1 ? `${n.slice(0, -1).join(', ')} e ${n.at(-1)}` : n[0]}`; };
 export const textoAtualizacao = () => (demo() ? 'Cotações fictícias' : estado.meta.atualizacao ? `Atualizado em ${f.dataHora(estado.meta.atualizacao.em)}` : 'Cotações ainda não consultadas');
 
 export const boasVindas = () => html`<div class="cartao vazio">${icone('carteira')}<h2>Sua carteira começa aqui</h2><p>Importe a planilha de Negociação da Área do Investidor da B3 ou registre a primeira compra. Os dados ficam gravados neste aparelho.</p>

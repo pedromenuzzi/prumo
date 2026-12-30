@@ -4,7 +4,7 @@ import { hoje, pregao, diasEntre, fimDoAnoAnterior, fimDoMesAnterior, somarMeses
 import { calcular } from './motor/posicoes.js';
 import { Precos } from './motor/precos.js';
 import { lancamentosDeCaixa, saldoPorMoeda, saldosInformados } from './motor/caixa.js';
-import { perimetroDeTitulos, perimetroComCaixa, periodo } from './motor/rentabilidade.js';
+import { perimetroDeTitulos, perimetroComCaixa, periodo, semOsQueFaltam } from './motor/rentabilidade.js';
 
 export const filtro = { periodo: 'ano', mercado: '', classe: '', conta: '' };
 export const PERIODOS = { mes: 'Este mês', m3: '3 meses', ano: 'Este ano', a1: '12 meses', inicio: 'Desde o início' };
@@ -30,7 +30,7 @@ export function visao(f = filtro) {
   const controlado = caixa.modo === 'controlado' && !filtrado;
   const perimetro = controlado ? perimetroComCaixa(estados, precos, dia, caixa.lancamentos) : perimetroDeTitulos(estados, precos, dia);
   const v = {
-    dia, filtrado, precos, calc, estados, posicoes, semCotacao, caixa, controlado, perimetro, patrimonio, investido,
+    dia, filtrado, precos, calc, estados, trocas: eventos.filter(e => e.tipo === 'troca').map(e => [e.ativoId, e.destinoId]), posicoes, semCotacao, caixa, controlado, perimetro, patrimonio, investido,
     custo: soma(posicoes, 'custoBRL'), naoRealizado: semCotacao.length && !comValor.length ? null : soma(comValor, 'ganhoBRL'), custoComValor: soma(comValor, 'custoBRL'),
     realizado: soma(estados, 'realizadoBRL'), proventos: soma(estados, 'proventosBRL'), taxas: soma(estados, 'taxasBRL'),
     alertas: estados.flatMap(e => e.alertas.map(a => ({ ...a, ativo: e.ativo }))), vazio: !operacoes.length && !proventos.length && !lista('caixa').length
@@ -84,6 +84,12 @@ function calcularCaixa({ f, precos, dia, operacoes, proventos, ativos }) {
   return { modo, itens, lancamentos, totalBRL: soma(itens, 'brl'), semCambio: itens.filter(i => i.brl == null) };
 }
 
-export const calcularPeriodo = (v, p) => periodo(v.perimetro, inicioDoPeriodo(p, v.dia), v.dia, v.dia);
+/** Rentabilidade entre duas datas. Se faltam fechamentos de alguns ativos, `parcial` traz a conta sem eles. */
+export function entreDatas(v, S, E) {
+  const r = periodo(v.perimetro, S, E, v.dia);
+  if (r && r.twr.valor == null && !v.controlado) r.parcial = semOsQueFaltam({ estados: v.estados, precos: v.precos, hoje: v.dia, trocas: v.trocas }, S, E, [...r.twr.faltando, ...r.mwr.faltando]);
+  return r;
+}
+export const calcularPeriodo = (v, p) => entreDatas(v, inicioDoPeriodo(p, v.dia), v.dia);
 export const contas = () => [...new Set([...lista('operacao'), ...lista('provento'), ...lista('caixa')].map(o => o.conta).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
 export const nomeDe = id => (id.startsWith('FX:') ? `câmbio ${id.slice(3)}/BRL` : mapa('ativo').get(id)?.ticker ?? id);

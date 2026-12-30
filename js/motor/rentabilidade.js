@@ -97,6 +97,26 @@ export function periodo(per, S, E, hoje) {
   return saida;
 }
 
+/**
+ * O mesmo período sem os ativos que não têm fechamentos. Nada é estimado: muda o conjunto, e a tela diz quem ficou de fora.
+ * Devolve null se falta câmbio ou se quem falta chegou a mais de `limite` do custo da carteira: aí o resto não a representa.
+ */
+export function semOsQueFaltam({ estados, precos, hoje, trocas = [] }, S, E, faltando, limite = 0.5) {
+  const fora = new Set(faltando.map(x => x.id));
+  if (!fora.size || [...fora].some(id => id.startsWith('FX:'))) return null;
+  // A troca de código liga dois ativos: tirar só um deles criaria um aporte que não existiu.
+  for (let mudou = true; mudou;) { mudou = false; for (const [a, b] of trocas) if (fora.has(a) !== fora.has(b)) { fora.add(a).add(b); mudou = true; } }
+  const dentro = estados.filter(e => !fora.has(e.id)), todo = perimetroDeTitulos(estados, precos, hoje), r = dentro.length ? periodo(perimetroDeTitulos(dentro, precos, hoje), S, E, hoje) : null;
+  if (r?.twr.valor == null) return null;
+  const inicio = S ?? r.inicio; let parte = 0;
+  for (const d of new Set([inicio, E, ...todo.fluxos.map(x => x.data).filter(d => d > inicio && d <= E)])) {
+    let total = 0, deFora = 0;
+    for (const e of estados) { const c = Math.abs(situacaoEm(e, d).custoBRL); total += c; if (fora.has(e.id)) deFora += c; }
+    if (total > ZERO) parte = Math.max(parte, deFora / total);
+  }
+  return parte > limite ? null : { ...r, fora: estados.filter(e => fora.has(e.id)).map(e => e.id), parte, estados: dentro };
+}
+
 function ponderadaPeloTempo(per, S, E, dias, vIni, vFim) {
   const faltando = new Map();
   const anotar = v => { for (const x of v.faltando) faltando.set(`${x.id}|${x.data}`, x); return v.valor; };

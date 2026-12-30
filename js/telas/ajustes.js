@@ -61,31 +61,45 @@ acoes.removerChave = ({ qual }) => { const { [qual]: _, ...resto } = chaves(); r
 function precos() {
   const v = visao({}), linhas = v.estados.map(e => { const p = Object.entries(estado.series.get(e.id)?.pontos ?? {}).sort(([a], [b]) => (a < b ? -1 : 1)); return { e, n: p.length, de: p[0]?.[0], ate: p.at(-1)?.[0], fontes: [...new Set(p.map(([, x]) => FONTES[x[1]] ?? x[1]))] }; });
   return html`<div class="pilha"><p class="suave">A rentabilidade ponderada pelo tempo e o gráfico de evolução precisam dos fechamentos passados. O Prumo guarda um fechamento por dia de uso; para trás, há dois caminhos.</p>
-    <section class="cartao"><header><h2>Arquivo oficial da B3</h2></header><div class="texto"><p>É gratuito e cobre qualquer período, sem limite. No site da B3, procure <b>Séries Históricas</b> (Market Data › Histórico), baixe o arquivo do ano ou do mês (COTAHIST) e abra aqui, ainda em .zip. O Prumo lê só os seus ativos. O arquivo anual é grande: prefira o notebook e depois sincronize.</p></div><label class="botao primario" style="margin-top:14px">Abrir arquivo de preços<input type="file" class="so-leitor" data-acao="importarPrecos" accept=".zip,.txt,.csv,.xlsx"></label><progress hidden max="1" value="0" style="margin-top:12px"></progress><p class="mini suave" style="margin-top:9px">Também aceita CSV ou XLSX com as colunas data, ativo e preço.</p></section>
+    <section class="cartao"><header><h2>Arquivo oficial da B3</h2></header><div class="texto"><p>É gratuito e cobre qualquer período, sem limite. No site da B3, procure <b>Séries Históricas</b> (Market Data › Histórico), baixe os arquivos dos anos que você precisa (COTAHIST) e abra aqui, ainda em .zip. Dá para escolher vários de uma vez. O Prumo lê só os seus ativos. O arquivo anual é grande: prefira o notebook e depois sincronize.</p><p>ETFs de renda fixa não vêm nesse arquivo. Para eles, use uma planilha.</p></div><label class="botao primario" style="margin-top:14px">Abrir arquivos de preços<input type="file" multiple class="so-leitor" data-acao="importarPrecos" accept=".zip,.txt,.csv,.xlsx"></label><progress hidden max="1" value="0" style="margin-top:12px"></progress><p class="mini suave" style="margin-top:9px">Também aceita CSV ou XLSX com as colunas data, ativo e preço.</p></section>
     <section class="cartao"><header><h2>Pela internet</h2></header><p>Para ativos da B3, exige o token da brapi (3 meses no plano gratuito). Para o exterior, a chave da Twelve Data. ${LIVRES.join(', ')} não precisam de token.</p><button class="botao" style="margin-top:12px" data-acao="buscarHistorico">Buscar histórico</button><p class="mini" data-andamento aria-live="polite"></p></section>
     ${linhas.length ? html`<section class="cartao"><header><h2>O que já existe</h2></header><div class="rolagem"><table><thead><tr><th scope="col">Ativo</th><th scope="col" class="d">Fechamentos</th><th scope="col">Período</th><th scope="col">Fonte</th></tr></thead><tbody>${linhas.map(l => html`<tr><td>${l.e.ativo.ticker}</td><td class="d">${l.n}</td><td class="nowrap">${l.n ? `${f.data(l.de)} a ${f.data(l.ate)}` : '—'}</td><td>${l.fontes.join(', ') || '—'}</td></tr>`)}</tbody></table></div></section>` : ''}</div>`;
 }
 acoes.importarPrecos = async (_, el) => {
-  const arq = el.files[0]; el.value = ''; if (!arq) return;
+  const arquivos = [...el.files]; el.value = ''; if (!arquivos.length) return;
   if (demo()) return aviso('Saia da demonstração para importar preços.');
-  const barra = el.closest('section').querySelector('progress'); barra.hidden = false;
+  const secao = el.closest('section'), barra = secao.querySelector('progress'); barra.hidden = false;
+  let n = 0; const ativos = new Set(), falhas = [], vazios = [];
   try {
-    const daB3 = lista('ativo').filter(a => a.mercado === 'B3'); let pontos = {}, de, ate;
-    if (/\.(zip|txt)$/i.test(arq.name)) {
-      if (!daB3.length) throw new Error('Cadastre suas operações antes: o Prumo lê só os preços dos seus ativos.');
-      const r = await lerCotahist(arq, new Set(daB3.map(a => a.ticker)), x => { barra.value = x; }); de = r.de; ate = r.ate;
-      pontos = Object.fromEntries(Object.entries(r.pontos).map(([t, p]) => [`B3:${t}`, p]));
-    } else {
-      const { abas } = await lerArquivo(arq), { linhas } = abas[0], id = identificar(linhas), m = id.mapa ?? {};
-      const colPreco = m.preco ?? linhas[id.cabecalho].findIndex(c => /fech|close|valor/i.test(c));
-      if (m.data == null || m.ativo == null || colPreco < 0) throw new Error('O arquivo precisa ter as colunas data, ativo e preço.');
-      for (const l of linhas.slice(id.cabecalho + 1)) { const d = f.lerData(l[m.data]), p = f.lerNumero(l[colPreco]), t = normalizarTicker(l[m.ativo]), a = lista('ativo').find(x => x.ticker === t || x.ticker === String(l[m.ativo]).trim().toUpperCase()); if (d && d <= hoje() && p > 0 && a) (pontos[a.id] ??= {})[d] = [p, 'csv', 0]; }
+    for (const [i, arq] of arquivos.entries()) {
+      barra.setAttribute('aria-label', `Lendo ${arq.name}`);
+      try {
+        const { pontos, de, ate } = await lerPrecos(arq, x => { barra.value = (i + x) / arquivos.length; }), k = Object.values(pontos).reduce((s, x) => s + Object.keys(x).length, 0);
+        if (!k) { vazios.push(de ? `${arq.name} cobre ${f.data(de)} a ${f.data(ate)}, mas não tem nenhum dos seus ativos.` : `${arq.name}: nenhuma linha corresponde aos seus ativos.`); continue; }
+        await gravarMercado({ series: pontos }); n += k; for (const id of Object.keys(pontos)) ativos.add(id);
+      } catch (e) { falhas.push(arquivos.length > 1 ? `${arq.name}: ${e.message}` : e.message); }
     }
-    const n = Object.values(pontos).reduce((s, p) => s + Object.keys(p).length, 0);
-    if (!n) throw new Error(de ? `O arquivo cobre ${f.data(de)} a ${f.data(ate)}, mas não tem nenhum dos seus ativos.` : 'Nenhuma linha corresponde aos seus ativos.');
-    await gravarMercado({ series: pontos }); aviso(`${f.numero(n, 0)} fechamentos gravados para ${Object.keys(pontos).length} ${Object.keys(pontos).length === 1 ? 'ativo' : 'ativos'}.`);
   } finally { barra.hidden = true; }
+  if (!n) throw new Error([...falhas, ...vazios].join(' '));
+  const sem = lista('ativo').filter(a => a.mercado === 'B3' && !Object.keys(estado.series.get(a.id)?.pontos ?? {}).length).map(a => a.ticker);
+  if (sem.length) vazios.push(`Ainda sem nenhum preço: ${sem.join(', ')}.`);
+  aviso(`${f.numero(n, 0)} fechamentos gravados para ${ativos.size} ${ativos.size === 1 ? 'ativo' : 'ativos'}.${[...falhas, ...vazios].map(x => ` ${x}`).join('')}`);
 };
+/** Fechamentos dos seus ativos em um arquivo da B3 (COTAHIST) ou em uma planilha com data, ativo e preço. */
+async function lerPrecos(arq, progresso) {
+  const pontos = {};
+  if (/\.(zip|txt)$/i.test(arq.name)) {
+    const daB3 = lista('ativo').filter(a => a.mercado === 'B3');
+    if (!daB3.length) throw new Error('Cadastre suas operações antes: o Prumo lê só os preços dos seus ativos.');
+    const r = await lerCotahist(arq, new Set(daB3.map(a => a.ticker)), progresso);
+    return { pontos: Object.fromEntries(Object.entries(r.pontos).map(([t, p]) => [`B3:${t}`, p])), de: r.de, ate: r.ate };
+  }
+  const { abas } = await lerArquivo(arq), { linhas } = abas[0], id = identificar(linhas), m = id.mapa ?? {};
+  const colPreco = m.preco ?? linhas[id.cabecalho].findIndex(c => /fech|close|valor/i.test(c));
+  if (m.data == null || m.ativo == null || colPreco < 0) throw new Error('O arquivo precisa ter as colunas data, ativo e preço.');
+  for (const l of linhas.slice(id.cabecalho + 1)) { const d = f.lerData(l[m.data]), p = f.lerNumero(l[colPreco]), t = normalizarTicker(l[m.ativo]), a = lista('ativo').find(x => x.ticker === t || x.ticker === String(l[m.ativo]).trim().toUpperCase()); if (d && d <= hoje() && p > 0 && a) (pontos[a.id] ??= {})[d] = [p, 'csv', 0]; }
+  return { pontos };
+}
 acoes.buscarHistorico = async (_, el) => {
   if (demo()) return aviso('A demonstração já tem histórico fictício.');
   const p = el.parentElement.querySelector('[data-andamento]'); el.disabled = true;

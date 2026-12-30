@@ -2,11 +2,11 @@ import { html, acoes, cls } from '../ui.js';
 import * as f from '../formato.js';
 import { visao, filtro, PERIODOS, calcularPeriodo, inicioDoPeriodo } from '../visao.js';
 import { distribuir, diversificacao, SEM_DADO } from '../motor/alocacao.js';
-import { ultimaSessao } from '../motor/rentabilidade.js';
+import { perimetroDeTitulos, ultimaSessao } from '../motor/rentabilidade.js';
 import { situacaoEm } from '../motor/posicoes.js';
 import { somarDias, diasEntre, diaDaSemana, fimDoMes, meses } from '../datas.js';
 import { grafico, tabelaDoGrafico } from '../graficos.js';
-import { filtros, bloco, barras, boasVindas, nadaNoFiltro, alertasDaCarteira, textoAtualizacao, variacao } from './comum.js';
+import { filtros, bloco, barras, boasVindas, nadaNoFiltro, alertasDaCarteira, semQuem, textoAtualizacao, variacao } from './comum.js';
 
 export const titulo = 'Painel';
 const DIM = [['classe', 'Classe'], ['ativo', 'Ativo'], ['setor', 'Setor'], ['pais', 'País'], ['moeda', 'Moeda']];
@@ -17,8 +17,8 @@ export function montar() {
   const v = visao();
   if (v.vazio) return boasVindas();
   if (!v.estados.length && !v.caixa.itens.length) return html`<div class="pilha">${filtros()}${nadaNoFiltro()}</div>`;
-  const s = ultimaSessao(v.estados, v.precos, v.dia), p = calcularPeriodo(v, filtro.periodo), semHistorico = p?.twr?.valor == null && p?.mwr?.valor == null && filtro.periodo !== 'inicio' ? calcularPeriodo(v, 'inicio') : null;
-  const metodo = (nome, m) => (m?.valor == null ? html`<span class="suave">${nome}: indisponível</span>` : html`<span>${nome}: ${variacao(m.valor)}</span>`);
+  const s = ultimaSessao(v.estados, v.precos, v.dia), p = calcularPeriodo(v, filtro.periodo), semHistorico = p?.twr?.valor == null && p?.mwr?.valor == null && !p?.parcial && filtro.periodo !== 'inicio' ? calcularPeriodo(v, 'inicio') : null;
+  const metodo = (nome, k) => { const m = p?.[k], q = p?.parcial; return m?.valor != null ? html`<span>${nome}: ${variacao(m.valor)}</span>` : q?.[k].valor != null ? html`<span>${nome}: ${variacao(q[k].valor)} <span class="mini suave">${semQuem(q)}</span></span>` : html`<span class="suave">${nome}: indisponível</span>`; };
   return html`<div class="pilha">${filtros()}${alertasDaCarteira(v)}
     <section class="cartao heroi" aria-label="Patrimônio">
       <p class="suave">Patrimônio atual${v.filtrado ? ' (com filtros)' : ''}</p><p class="valor">${f.moeda(v.patrimonio)}</p>
@@ -33,7 +33,7 @@ export function montar() {
       ${bloco('Caixa', v.caixa.itens.length ? f.moeda(v.caixa.totalBRL) : '—', { sub: v.filtrado && !v.caixa.itens.length ? 'fora deste filtro' : v.caixa.itens.length ? (v.caixa.modo === 'controlado' ? 'calculado pelos lançamentos' : 'saldo informado') : 'não informado' })}
     </dl>
     <section class="cartao"><header><h2>Rentabilidade · ${PERIODOS[filtro.periodo].toLowerCase()}</h2><a href="#/rentabilidade" class="mini">Ver detalhes</a></header>
-      <p class="linha" style="gap:4px 22px;font-size:17px">${metodo('Ponderada pelo tempo', p?.twr)}${metodo('Ponderada pelo dinheiro', p?.mwr)}</p>
+      <p class="linha" style="gap:4px 22px;font-size:17px">${metodo('Ponderada pelo tempo', 'twr')}${metodo('Ponderada pelo dinheiro', 'mwr')}</p>
       ${semHistorico?.mwr.valor != null ? html`<p style="margin-top:6px">Desde o início, ponderada pelo dinheiro: ${variacao(semHistorico.mwr.valor)} <span class="suave">(não depende de fechamentos antigos)</span></p>` : ''}
       ${evolucao(v, p)}</section>
     <div class="duas">
@@ -68,11 +68,13 @@ export function datasDoGrafico(de, ate) {
 function evolucao(v, p) {
   if (!p) return '';
   const de = p.desdeOInicio ? somarDias(p.inicio, 1) : inicioDoPeriodo(filtro.periodo, v.dia) ?? somarDias(p.inicio, 1), ds = datasDoGrafico(de, v.dia);
-  const valores = ds.map(d => { const x = d === v.dia ? v.perimetro.valorAtual() : v.perimetro.valorEm(d); return x.faltando.length ? null : x.valor; });
-  const custo = ds.map(d => { const c = v.estados.reduce((s, e) => s + situacaoEm(e, d).custoBRL, 0); return Number.isFinite(c) ? c : null; });
+  const q = p.parcial, estados = q?.estados ?? v.estados, per = q ? perimetroDeTitulos(estados, v.precos, v.dia) : v.perimetro, sem = q ? `, ${semQuem(q)}` : '';
+  const valores = ds.map(d => { const x = d === v.dia ? per.valorAtual() : per.valorEm(d); return x.faltando.length ? null : x.valor; });
+  const custo = ds.map(d => { const c = estados.reduce((s, e) => s + situacaoEm(e, d).custoBRL, 0); return Number.isFinite(c) ? c : null; });
   const tem = valores.filter(x => x != null).length;
   if (tem < 2 || ds.length < 2) return html`<p class="mini suave" style="margin-top:12px">O gráfico de evolução precisa do histórico de fechamentos. <a href="#/ajustes/precos">Buscar ou importar histórico</a></p>`;
-  return html`<div style="margin-top:16px">${grafico({ tipo: 'linhas', rotulo: `Evolução do valor de mercado e do custo, de ${f.data(ds[0])} a ${f.data(v.dia)}`, eixo: ds.map(d => (diasEntre(ds[0], v.dia) > 100 ? f.mesAno(d).replace('/20', '/') : f.data(d).slice(0, 5))), eixoCompleto: ds.map(f.data), series: [{ nome: v.controlado ? 'Patrimônio com caixa' : 'Valor de mercado', cor: 'var(--s1)', valores }, { nome: 'Custo das posições', cor: 'var(--s2)', valores: custo }], formato: x => f.moeda(x), formatoEixo: f.compacto })}
+  return html`<div style="margin-top:16px">${grafico({ tipo: 'linhas', rotulo: `Evolução do valor de mercado e do custo, de ${f.data(ds[0])} a ${f.data(v.dia)}`, eixo: ds.map(d => (diasEntre(ds[0], v.dia) > 100 ? f.mesAno(d).replace('/20', '/') : f.data(d).slice(0, 5))), eixoCompleto: ds.map(f.data), series: [{ nome: (v.controlado ? 'Patrimônio com caixa' : 'Valor de mercado') + sem, cor: 'var(--s1)', valores }, { nome: 'Custo das posições' + sem, cor: 'var(--s2)', valores: custo }], formato: x => f.moeda(x), formatoEixo: f.compacto })}
+    ${q ? html`<p class="mini suave">O gráfico está ${semQuem(q)}: não há fechamentos para todas as datas. <a href="#/ajustes/precos">Importar histórico</a></p>` : ''}
     ${valores.includes(null) ? html`<p class="mini suave">Os trechos sem linha azul são datas sem fechamento de algum ativo.</p>` : ''}
-    ${tabelaDoGrafico(['Data', 'Valor de mercado', 'Custo'], ds.map((d, i) => [f.data(d), f.moeda(valores[i]), f.moeda(custo[i])]).reverse())}</div>`;
+    ${tabelaDoGrafico(['Data', 'Valor de mercado' + sem, 'Custo' + sem], ds.map((d, i) => [f.data(d), f.moeda(valores[i]), f.moeda(custo[i])]).reverse())}</div>`;
 }
