@@ -14,7 +14,7 @@ const DIMENSOES = {
 export function distribuir(posicoes, dimensao, caixa = []) {
   const grupos = new Map();
   const somar = (nome, valor) => grupos.set(nome, (grupos.get(nome) ?? 0) + valor);
-  for (const p of posicoes) if (p.valorBRL != null) somar(DIMENSOES[dimensao](p), p.valorBRL);
+  for (const p of posicoes) if (p.valorBRL > 0) somar(DIMENSOES[dimensao](p), p.valorBRL);
   for (const c of caixa) if (c.brl > 0) somar(dimensao === 'moeda' ? c.moeda : dimensao === 'pais' ? (c.moeda === 'BRL' ? 'Brasil' : SEM_DADO) : 'Caixa', c.brl);
   const total = [...grupos.values()].reduce((a, b) => a + b, 0);
   return [...grupos].map(([nome, valor]) => ({ nome, valor, parte: total ? valor / total : 0 })).sort((a, b) => b.valor - a.valor);

@@ -1,4 +1,5 @@
 // Busca cotações, câmbio, histórico e proventos. Cada falha vira um aviso legível; o que deu certo é gravado.
+import { aliquotaJcp } from './motor/impostos.js';
 import { estado, mapa, lista, gravarMercado, aplicar, demo } from './estado.js';
 import { hoje, pregao, somarDias, diasEntre } from './datas.js';
 import { calcular, situacaoEm } from './motor/posicoes.js';
@@ -23,7 +24,7 @@ async function executar({ manual = false } = {}) {
   if (!manual && recente(estado.meta.atualizacao?.em, 30)) return null;
   const falhas = [], cotacoes = {}, series = {}, meta = {};
   const falhou = (id, e) => falhas.push({ id, texto: e.message });
-  const naCarteira = posicoesAtuais().filter(e => e.q > 0).map(e => e.ativo), daB3 = naCarteira.filter(a => a.mercado === 'B3'), deFora = naCarteira.filter(a => a.mercado !== 'B3');
+  const naCarteira = posicoesAtuais().filter(e => Math.abs(e.q) > 1e-8).map(e => e.ativo), daB3 = naCarteira.filter(a => a.mercado === 'B3'), deFora = naCarteira.filter(a => a.mercado !== 'B3');
   const { brapi: token, td: chaveTd } = chaves(), instante = new Date();
 
   const tarefas = [];
@@ -128,8 +129,7 @@ export async function buscarHistorico(progresso = () => {}) {
   return { feitos, falhas };
 }
 
-/** IR na fonte sobre JCP: 15% até 2025; 17,5% desde 1º/01/2026 (Lei Complementar 224/2025). */
-export const aliquotaJcp = dataPagamento => (dataPagamento >= '2026-01-01' ? 0.175 : 0.15);
+export { aliquotaJcp };
 
 /** Proventos e eventos publicados pela brapi, como propostas a conferir. Nada é gravado aqui. */
 export async function buscarProventos(progresso = () => {}) {

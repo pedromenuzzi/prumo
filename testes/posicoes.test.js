@@ -94,3 +94,29 @@ test('filtro por corretora calcula só com as operações dela', () => {
   const { calc } = montar({ operacoes: [compra(A, '2025-01-10', 10, 20, { conta: 'Inter' }), compra(A, '2025-01-10', 10, 40, { conta: 'Outra' })], aceita: r => r.conta === 'Inter' });
   perto(assert, calc.get(A).pm, 20);
 });
+
+test('venda a descoberto: posição negativa, recompra realiza a diferença', () => {
+  const e = (tipo, data, q, p, extra) => ({ id: `${tipo}${data}`, tipo, ativoId: 'B3:AAAA3', data, quantidade: q, preco: p, taxas: 0, ...extra });
+  const operacoes = [e('compra', '2024-01-02', 10, 20), e('venda', '2024-03-01', 25, 30, { taxas: 5 }), e('compra', '2024-06-03', 20, 22, { taxas: 4 })];
+  const ev = [{ id: 'd', tipo: 'descoberto', ativoId: 'B3:AAAA3', data: '2024-03-01' }];
+  const com = montar({ operacoes, eventos: ev }).calc.get('B3:AAAA3');
+  assert.equal(com.alertas.length, 0);
+  // 10 saem do que havia (30−20)×10−2 = 98; 15 a descoberto recebem 447; recompra de 15 custa 333 → 114; sobram 5 a 22,20.
+  perto(assert, com.realizado, 98 + 114); perto(assert, com.q, 5); perto(assert, com.pm, 22.2);
+  perto(assert, com.fluxos.reduce((s, x) => s + x.orig, 0), 200 - 745 + 444);
+  assert.equal(com.descoberto, false);
+  const sem = montar({ operacoes, eventos: [] }).calc.get('B3:AAAA3');
+  assert.equal(sem.alertas.length, 1); perto(assert, sem.q, 20);
+});
+
+test('entrada sem custo (direitos) e troca de código com posição vendida', () => {
+  const r = (tipo, id, data, q, p) => ({ id: `${id}${tipo}${data}`, tipo, ativoId: id, data, quantidade: q, preco: p, taxas: 0 });
+  const d = montar({ operacoes: [r('compra', 'B3:AAAA3', '2026-08-06', 8, 0), r('venda', 'B3:AAAA3', '2026-08-07', 8, 0.29)] });
+  perto(assert, d.calc.get('B3:AAAA3').realizado, 2.32);
+  assert.equal(d.precos.observacoes('B3:AAAA3').length, 1); // preço zero não vira cotação
+  const t = montar({
+    operacoes: [r('venda', 'B3:AAAA3', '2024-01-02', 10, 30), r('compra', 'B3:BBBB4', '2024-05-02', 10, 25)],
+    eventos: [{ id: 'd', tipo: 'descoberto', ativoId: 'B3:AAAA3', data: '2024-01-02' }, { id: 't', tipo: 'troca', ativoId: 'B3:AAAA3', destinoId: 'B3:BBBB4', data: '2024-03-01', de: 1, para: 1 }]
+  });
+  perto(assert, t.calc.get('B3:BBBB4').realizado, 50); assert.equal(t.calc.get('B3:BBBB4').q, 0);
+});

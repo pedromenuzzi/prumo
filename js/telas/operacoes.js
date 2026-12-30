@@ -33,7 +33,7 @@ function negocios() {
 }
 function eventos() {
   const l = lista('evento').sort(recentes);
-  const texto = e => (e.tipo === 'bonificacao' ? `${f.numero(e.percentual, 6)}% a ${f.preco(e.custoUnitario || 0)} por ação` : `de ${f.quantidade(e.de)} para ${f.quantidade(e.para)}${e.tipo === 'troca' ? ` ${mapa('ativo').get(e.destinoId)?.ticker ?? ''}` : ''}`);
+  const texto = e => (e.tipo === 'descoberto' ? 'posição negativa permitida até a recompra' : e.tipo === 'bonificacao' ? `${f.numero(e.percentual, 6)}% a ${f.preco(e.custoUnitario || 0)} por ação` : `de ${f.quantidade(e.de)} para ${f.quantidade(e.para)}${e.tipo === 'troca' ? ` ${mapa('ativo').get(e.destinoId)?.ticker ?? ''}` : ''}`);
   return html`<section class="cartao"><header><h2>Eventos corporativos</h2><button class="botao pequeno" data-acao="evento">Novo evento</button></header>${l.length ? html`<div class="rolagem"><table><tbody>${l.map(e => html`<tr><td class="nowrap">${f.data(e.data)}</td><td><a class="papel" href="#/ativo/${e.ativoId}">${mapa('ativo').get(e.ativoId)?.ticker}</a><small>${TIPOS_EVENTO[e.tipo]}, ${texto(e)}</small></td><td class="d"><button class="link mini" data-acao="evento" data-id="${e.id}">Editar</button></td></tr>`)}</tbody></table></div>` : html`<p class="suave">Registre aqui desdobramentos, grupamentos, bonificações e trocas de código. Sem eles, a quantidade e o preço médio ficam errados.</p>`}</section>`;
 }
 function caixa() {

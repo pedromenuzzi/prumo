@@ -11,15 +11,25 @@ import { atualizar } from '../atualizar.js';
 
 export const titulo = () => (s?.propostas ? 'Conferir importação' : 'Importar');
 export const voltar = '#/operacoes';
-let s = null, mostrar = 'todas', limite = 60;
+let s = null, fila = [], mostrar = 'todas', limite = 60;
 
 /** Usado também pela busca de proventos: qualquer lista de propostas passa pela mesma conferência. */
 export function abrirConferencia(propostas, { nome, arquivo, falhas = [] }) {
-  s = { nome, arquivo, propostas, falhas }; mostrar = 'todas'; limite = 60; rever(); location.hash = '#/importar'; acoes.redesenhar();
+  s = { nome, arquivo, propostas, falhas }; limite = 60; rever(); mostrar = primeiroGrupo(); location.hash = '#/importar'; acoes.redesenhar();
 }
 function rever() {
   conferir(s.propostas, { ativos: mapa('ativo'), operacoes: lista('operacao'), eventos: lista('evento'), proventos: lista('provento'), conhecido: noCatalogo, cambioEm: (m, d) => visao({}).precos.cambio(m, d) });
 }
+/** Vários arquivos de uma vez: a Negociação sempre primeiro, porque os eventos dependem das compras. */
+async function receberVarios(arquivos) {
+  const lidos = []; s = null; fila = [];
+  for (const a of arquivos) try { await receber(a); if (s) lidos.push(s); s = null; } catch (e) { s = null; throw arquivos.length > 1 ? new Error(`${a.name}: ${e.message}`) : e; }
+  if (!lidos.length) return;
+  lidos.sort((a, b) => ordem(a) - ordem(b));
+  [s, ...fila] = lidos; if (s.abas) prepararAba(); else { rever(); acoes.redesenhar(); }
+}
+const primeiroGrupo = () => (s.propostas.some(p => p.situacao === 'erro') ? 'erro' : s.propostas.some(p => p.situacao === 'atencao') ? 'atencao' : 'todas');
+const ordem = x => ({ negociacao: 0, movimentacao: 2 })[x.abas?.[x.aba].ident.tipo] ?? 1;
 async function receber(arquivo) {
   if (demo()) throw new Error('Saia da demonstração antes de importar os seus dados.');
   const r = await lerArquivo(arquivo);
@@ -32,23 +42,22 @@ async function receber(arquivo) {
   const abas = r.abas.map(a => ({ ...a, ident: identificar(a.linhas) })).filter(a => a.linhas.length > a.ident.cabecalho + 1);
   if (!abas.length) throw new Error('Não encontrei linhas de dados no arquivo.');
   s = { arquivo: arquivo.name, formato: r.formato, abas, aba: Math.max(0, abas.findIndex(a => a.ident.tipo !== 'generico')), decimal: 'auto' };
-  prepararAba();
 }
 function prepararAba() {
   const a = s.abas[s.aba]; s.mapa = { ...a.ident.mapa }; s.nome = a.ident.nome; s.propostas = null;
-  if (a.ident.tipo !== 'generico') { s.propostas = propor(a.linhas, a.ident, { decimal: s.decimal }); mostrar = 'todas'; limite = 60; rever(); }
+  if (a.ident.tipo !== 'generico') { s.propostas = propor(a.linhas, a.ident, { decimal: s.decimal }); limite = 60; rever(); mostrar = primeiroGrupo(); }
   acoes.redesenhar();
 }
-acoes.escolherArquivo = async (_, el) => { const a = el.files[0]; el.value = ''; if (a) await receber(a); };
+acoes.escolherArquivo = async (_, el) => { const l = [...el.files]; el.value = ''; if (l.length) await receberVarios(l); };
 acoes.trocarAba = (_, el) => { s.aba = +el.value; prepararAba(); };
 acoes.mapear = (_, el) => { if (el.value === '') delete s.mapa[el.name]; else s.mapa[el.name] = +el.value; acoes.redesenhar(); };
 acoes.trocarDecimal = (_, el) => { s.decimal = el.value; acoes.redesenhar(); };
 acoes.confirmarMapa = () => {
   const falta = Object.entries(CAMPOS).filter(([k, c]) => c.obrigatorio && s.mapa[k] == null && k !== 'tipo').map(([, c]) => c.nome);
   if (falta.length) throw new Error(`Falta ligar: ${falta.join(', ')}.`);
-  const a = s.abas[s.aba]; s.propostas = propor(a.linhas, a.ident, { mapa: s.mapa, decimal: s.decimal }); mostrar = 'todas'; limite = 60; rever(); acoes.redesenhar();
+  const a = s.abas[s.aba]; s.propostas = propor(a.linhas, a.ident, { mapa: s.mapa, decimal: s.decimal }); limite = 60; rever(); mostrar = primeiroGrupo(); acoes.redesenhar();
 };
-acoes.recomecarImportacao = () => { s = null; acoes.redesenhar(); };
+acoes.recomecarImportacao = () => { s = null; fila = []; acoes.redesenhar(); };
 acoes.voltarAoMapa = () => { s.propostas = null; acoes.redesenhar(); };
 acoes.mostrarPropostas = ({ v }) => { mostrar = v; limite = 60; acoes.redesenhar(); };
 acoes.maisPropostas = () => { limite += 200; acoes.redesenhar(); };
@@ -65,8 +74,8 @@ export function montar() {
   return conferencia();
 }
 const inicio = () => html`<div class="pilha">
-  <section class="cartao"><div class="soltar" data-soltar>${icone('importar')}<h2>Escolha a planilha</h2><p class="suave">CSV ou Excel (.xlsx), até 20 MB. Nada é gravado antes de você conferir.</p><label class="botao primario">Escolher arquivo<input type="file" class="so-leitor" data-acao="escolherArquivo" accept=".csv,.xlsx,.txt,.json,text/csv,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label></div></section>
-  <section class="cartao"><header><h2>Como baixar da B3</h2></header><div class="texto"><ol><li>Entre em <b>investidor.b3.com.br</b> pelo seu navegador. O Prumo nunca pede essa senha.</li><li>Em <b>Extratos</b>, abra <b>Negociação</b>, escolha o período e baixe em Excel. É a fonte das compras e vendas.</li><li>Abra também <b>Movimentação</b> e baixe em Excel. Dela saem proventos, desdobramentos e bonificações.</li><li>Importe aqui primeiro a Negociação e depois a Movimentação.</li></ol><p class="mini suave">A B3 limita o período de cada extrato. Para uma história longa, baixe um arquivo por ano. A Negociação não traz corretagem: acrescente as taxas depois, se houver.</p></div></section>
+  <section class="cartao"><div class="soltar" data-soltar>${icone('importar')}<h2>Escolha as planilhas</h2><p class="suave">CSV ou Excel (.xlsx), até 20 MB. Dá para abrir a Negociação e a Movimentação de uma vez. Nada é gravado antes de você conferir.</p><label class="botao primario">Escolher arquivos<input type="file" multiple class="so-leitor" data-acao="escolherArquivo" accept=".csv,.xlsx,.txt,.json,text/csv,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label></div></section>
+  <section class="cartao"><header><h2>Como baixar da B3</h2></header><div class="texto"><ol><li>Entre em <b>investidor.b3.com.br</b> pelo seu navegador. O Prumo nunca pede essa senha.</li><li>Em <b>Extratos</b>, abra <b>Negociação</b>, escolha o período inteiro e baixe em Excel. É a fonte das compras e vendas.</li><li>Abra também <b>Movimentação</b> e baixe em Excel. Dela saem proventos, desdobramentos, bonificações e trocas de código.</li><li>Abra os dois arquivos aqui. O Prumo começa pela Negociação.</li></ol><p class="mini suave">Um arquivo de cada basta, mesmo para vários anos. A Negociação não traz corretagem: acrescente as taxas depois, se houver.</p></div></section>
   <section class="cartao"><header><h2>Formatos aceitos</h2></header><div class="texto"><ul><li><b>B3 · Negociação</b>, <b>Movimentação</b> e <b>Proventos recebidos</b> (.xlsx ou .csv): reconhecidos sozinhos.</li><li><b>Modelo do Prumo</b> (.csv): serve para compras, vendas e proventos, inclusive do exterior. <button class="link" data-acao="baixarModelo">Baixar modelo</button></li><li><b>Planilha própria</b>: se tiver data, ativo, quantidade e preço, você diz qual coluna é qual.</li><li><b>Open Finance</b>: arquivo gerado no seu computador pela ferramenta da Pluggy. <a href="#/ajustes/conexoes">Como funciona</a></li></ul><p class="mini suave">PDF, notas de corretagem e .xls antigo não são aceitos.</p></div></section></div>`;
 
 function mapeamento() {
@@ -79,10 +88,10 @@ function mapeamento() {
 }
 const seletorDeAba = () => (s.abas?.length > 1 ? html`<label class="campo"><span>Aba da planilha</span><select data-acao="trocarAba">${s.abas.map((a, i) => html`<option value="${i}" ${i === s.aba ? html`selected` : ''}>${a.nome} (${a.ident.nome})</option>`)}</select></label>` : '');
 
-const GRUPOS = { todas: () => true, ok: p => p.situacao === 'ok', atencao: p => p.situacao === 'atencao', erro: p => p.situacao === 'erro', ignorar: p => p.situacao === 'ignorar' };
+const GRUPOS = { todas: p => p.situacao !== 'ignorar', ok: p => p.situacao === 'ok', atencao: p => p.situacao === 'atencao', erro: p => p.situacao === 'erro', ignorar: p => p.situacao === 'ignorar' };
 const visiveis = () => s.propostas.filter(GRUPOS[mostrar]);
 function conferencia() {
-  const conta = k => s.propostas.filter(GRUPOS[k]).length, marcadas = s.propostas.filter(p => p.incluir).length, dup = s.propostas.filter(p => p.duplicata && !p.incluir).length, liq = s.propostas.filter(p => p.liquidacao && !p.incluir).length, conferirAinda = s.propostas.filter(p => p.incluir && p.situacao === 'atencao').length;
+  const conta = k => s.propostas.filter(GRUPOS[k]).length, marcadas = s.propostas.filter(p => p.incluir).length, dup = s.propostas.filter(p => p.duplicata && !p.incluir).length, liq = s.propostas.filter(p => p.liquidacao && p.situacao === 'atencao' && !p.incluir).length, conferirAinda = s.propostas.filter(p => p.incluir && p.situacao === 'atencao').length;
   if (!conta(mostrar)) mostrar = 'todas';
   const v = visiveis();
   const abas = [['todas', 'Todas'], ['ok', 'Prontas'], ['atencao', 'Conferir'], ['erro', 'Com erro'], ['ignorar', 'Ignoradas']].filter(([k]) => conta(k)), selecionaveis = v.filter(p => ['ok', 'atencao'].includes(p.situacao));
@@ -90,23 +99,38 @@ function conferencia() {
     <section class="cartao"><p><b>${s.nome}</b><br><span class="mini suave">${s.arquivo} · ${s.propostas.length} linhas</span></p>${s.abas?.length > 1 ? html`<div style="margin-top:12px">${seletorDeAba()}</div>` : ''}
       <p style="margin-top:12px"><b>${marcadas}</b> ${marcadas === 1 ? 'lançamento será gravado' : 'lançamentos serão gravados'}.${dup ? ` ${dup} ${dup === 1 ? 'possível duplicidade ficou desmarcada' : 'possíveis duplicidades ficaram desmarcadas'}.` : ''}${liq ? ` ${liq} ${liq === 1 ? 'liquidação ficou desmarcada' : 'liquidações ficaram desmarcadas'}: importe a Negociação ou marque-as se este for seu único arquivo.` : ''}${conferirAinda ? ` ${conferirAinda} ${conferirAinda === 1 ? 'marcado tem aviso: confira' : 'marcados têm avisos: confira'} antes de gravar.` : ''}${conta('erro') ? ` ${conta('erro')} com erro não ${conta('erro') === 1 ? 'entra' : 'entram'} até ${conta('erro') === 1 ? 'ser corrigida' : 'serem corrigidas'}.` : ''}</p>
       <div class="linha" style="margin-top:14px"><button class="botao primario" data-acao="gravarImportacao" ${marcadas ? '' : html`disabled`}>Gravar ${marcadas}</button>${s.abas?.[s.aba].ident.tipo === 'generico' ? html`<button class="botao" data-acao="voltarAoMapa">Rever colunas</button>` : ''}<button class="botao" data-acao="recomecarImportacao">Cancelar</button></div></section>
+    ${seguinte()}${saldosDaB3()}
     ${s.falhas?.length ? nota(html`<p>Alguns ativos não foram consultados:</p><ul>${s.falhas.slice(0, 8).map(x => html`<li>${x.texto}</li>`)}</ul>`, 'alerta') : ''}
     <section class="cartao"><header><div class="segmentos" role="group" aria-label="Mostrar">${abas.map(([k, t]) => html`<button data-acao="mostrarPropostas" data-v="${k}" aria-pressed="${String(k === mostrar)}">${t} (${conta(k)})</button>`)}</div>${selecionaveis.length ? html`<label class="marcar mini"><input type="checkbox" data-acao="marcarTodas" ${selecionaveis.every(p => p.incluir) ? html`checked` : ''}> Marcar todas as visíveis</label>` : ''}</header>
       <table><tbody>${v.slice(0, limite).map(linha)}</tbody></table>${v.length > limite ? html`<button class="botao" data-acao="maisPropostas">Mostrar mais ${Math.min(200, v.length - limite)}</button>` : ''}</section></div>`;
+}
+/** Avisos de venda sem saldo na Negociação costumam sumir com a Movimentação, que traz desdobramentos e trocas de código. */
+function seguinte() {
+  const semSaldo = s.propostas.some(p => p.incluir && p.checagens?.some(t => /havia só/.test(t)));
+  if (fila.length) return nota(html`<p>Depois de gravar, você confere <b>${fila[0].arquivo}</b>.${semSaldo ? ' Os avisos de venda sem saldo podem se resolver nele, que traz desdobramentos e trocas de código.' : ''}</p>`);
+  return semSaldo && s.abas?.[s.aba].ident.tipo === 'negociacao' ? nota(html`<p>Há vendas sem saldo. Importe também a <b>Movimentação</b>: desdobramentos, bonificações e trocas de código vêm nela.</p>`, 'alerta') : '';
+}
+function saldosDaB3() {
+  const l = s.propostas.filter(p => p.saldoB3 && p.saldoCarteira != null); if (!l.length) return '';
+  const vendido = t => [...lista('evento'), ...s.propostas.filter(p => p.destino === 'evento').map(p => ({ ...p.dados, ativoId: p.ativoId }))].some(e => e.tipo === 'descoberto' && e.ativoId === `B3:${t}`);
+  const ruins = l.filter(p => Math.abs(p.saldoB3 - p.saldoCarteira) > 1e-6);
+  return nota(html`<p><b>Conferência com a B3:</b> ${ruins.length ? `${l.length - ruins.length} de ${l.length} saldos batem` : `os ${l.length} saldos informados no extrato batem`} com a sua carteira.</p>${ruins.length ? html`<ul>${ruins.slice(0, 6).map(p => html`<li>${p.dados.destinoTicker ?? p.dados.ticker} em ${f.data(p.dados.data)}: a B3 mostrava ${f.quantidade(p.saldoB3)}, a carteira tem ${f.quantidade(p.saldoCarteira)}.${vendido(p.dados.destinoTicker ?? p.dados.ticker) ? ' A diferença vem da venda a descoberto.' : ''}</li>`)}</ul>` : ''}`, ruins.length ? 'alerta' : undefined);
 }
 function resumo(p) {
   const d = p.dados, cod = mapa('ativo').get(p.ativoId)?.moeda ?? d.moeda ?? (d.mercado === 'EUA' ? 'USD' : 'BRL'), t = d.ticker || '?';
   if (p.destino === 'operacao') return [`${d.tipo === 'venda' ? 'Venda' : d.tipo === 'compra' ? 'Compra' : 'Operação'} · ${t}`, `${f.data(d.data)} · ${f.quantidade(d.quantidade)} × ${f.preco(d.preco, cod)}${d.taxas ? ` · taxas ${f.moeda(d.taxas, cod)}` : ''}`, f.moeda(d.quantidade * d.preco, cod)];
   if (p.destino === 'provento') return [`${TIPOS_PROVENTO[d.tipo] ?? 'Provento'} · ${t}`, `${f.data(d.dataPagamento)}${d.status !== 'recebido' ? ` · ${d.status}` : ''}${d.imposto ? ` · bruto ${f.moeda(d.valorBruto, cod)}, imposto ${f.moeda(d.imposto, cod)}` : ''}`, f.moeda(d.valorBruto - (d.imposto || 0), cod)];
+  if (p.destino === 'evento' && d.tipo === 'descoberto') return [`${TIPOS_EVENTO.descoberto} · ${t}`, `a partir de ${f.data(d.data)}`, ''];
+  if (p.destino === 'evento' && d.tipo === 'troca') return [`Troca de código · ${t} → ${d.destinoTicker}`, f.data(d.data), ''];
   if (p.destino === 'evento') return [`${TIPOS_EVENTO[d.tipo]} · ${t}`, `${f.data(d.data)}${d.percentual ? ` · ${f.numero(d.percentual, 4)}% a ${f.preco(d.custoUnitario || 0)}` : d.para ? ` · de ${f.quantidade(d.de)} para ${f.quantidade(d.para)}` : ''}`, ''];
   return ['Ignorada', p.original, ''];
 }
 function linha(p) {
-  const [a, b, c] = resumo(p), msgs = [...p.erros, ...p.falhas ?? []], avisos = [p.duplicata, ...p.avisos, ...p.checagens ?? [], p.motivo].filter(Boolean), pode = p.situacao === 'ok' || p.situacao === 'atencao';
+  const [a, b, c] = resumo(p), msgs = [...p.erros, ...p.falhas ?? []], avisos = p.resolvida ? [p.resolvida] : [p.duplicata, ...p.avisos, ...p.checagens ?? [], p.motivo].filter(Boolean), pode = p.situacao === 'ok' || p.situacao === 'atencao';
   return html`<tr><td style="width:30px">${pode ? html`<input type="checkbox" data-acao="marcarProposta" data-n="${p.n}" aria-label="Incluir ${a}" ${p.incluir ? html`checked` : ''}>` : ''}</td>
     <td><div class="linha entre" style="flex-wrap:nowrap;align-items:flex-start"><span class="cresce"><b>${a}</b> ${p.duplicata ? html`<span class="selo atencao">possível duplicidade</span>` : p.situacao === 'erro' ? html`<span class="selo erro">com erro</span>` : p.situacao === 'atencao' ? html`<span class="selo atencao">conferir</span>` : ''}<small>${b}</small></span><span class="num nowrap">${c}</span></div>
       ${msgs.map(m => html`<small class="perda">${m}</small>`)}${avisos.map(m => html`<small>${m}</small>`)}${p.situacao === 'erro' ? html`<small>Linha ${p.n}: ${p.original}</small>` : ''}
-      ${p.situacao !== 'ignorar' ? html`<button class="link mini" data-acao="corrigirProposta" data-n="${p.n}">Corrigir</button>` : ''}</td></tr>`;
+      ${p.situacao !== 'ignorar' && !p.derivada ? html`<button class="link mini" data-acao="corrigirProposta" data-n="${p.n}">Corrigir</button>` : ''}</td></tr>`;
 }
 acoes.corrigirProposta = ({ n }) => {
   const p = s.propostas.find(x => x.n === +n), d = p.dados, pt = v => (v == null ? '' : String(+Number(v).toPrecision(15)).replace('.', ',')), op = p.destino === 'operacao', pr = p.destino === 'provento';
@@ -119,7 +143,7 @@ acoes.corrigirProposta = ({ n }) => {
       ${p.destino === 'evento' ? '' : campo('Corretora', 'conta', { valor: d.conta ?? '' })}`,
     aoSalvar(v) {
       const e = {}, num = (k, zero) => { if (v[k] === undefined) return undefined; const x = f.lerNumero(v[k]) ?? (zero && !v[k].trim() ? 0 : null); if (x == null || (zero ? x < 0 : x <= 0)) e[k] = 'Digite um número válido.'; return x; };
-      const x = num('x'), y = num('y'), z = num('z', true), data = f.lerData(v.data); if (!data) e.data = 'Escolha uma data.'; if (!v.ticker.trim()) e.ticker = 'Informe o código.';
+      const x = num('x'), y = num('y', op && v.tipo === 'compra'), z = num('z', true), data = f.lerData(v.data); if (!data) e.data = 'Escolha uma data.'; if (!v.ticker.trim()) e.ticker = 'Informe o código.';
       if (Object.keys(e).length) throw new ErroDeCampo(e);
       Object.assign(d, { mercado: v.mercado, ticker: v.mercado === 'B3' ? normalizarTicker(v.ticker) : v.ticker.trim().toUpperCase(), tipo: v.tipo, conta: v.conta?.trim(), ...(pr ? { dataPagamento: data, valorBruto: x, imposto: z } : { data }), ...(op ? { quantidade: x, preco: y, taxas: z } : {}) });
       if (p.destino === 'evento') { delete d.quantidadeRecebida; delete d.de; delete d.para; delete d.percentual; Object.assign(d, y === undefined ? { tipo: 'bonificacao', percentual: x, custoUnitario: z } : { de: x, para: y }); }
@@ -133,12 +157,16 @@ acoes.gravarImportacao = async (_, el) => {
   el.disabled = true;
   const origem = { tipo: 'importacao', arquivo: s.arquivo, formato: s.nome, em: new Date().toISOString(), lote: crypto.randomUUID() }, salvar = [], novos = new Set(), excluir = [];
   for (const p of escolhidas) {
-    const { ticker, mercado, moeda, quantidadeRecebida, ...dados } = p.dados, id = idDoAtivo(p.dados);
-    if (!mapa('ativo').has(id) && !novos.has(id)) { novos.add(id); salvar.push(['ativo', novoAtivo(mercado, ticker, moeda)]); }
+    const { ticker, mercado, moeda, quantidadeRecebida, destinoTicker, ...dados } = p.dados, id = idDoAtivo(p.dados);
+    for (const t of [ticker, destinoTicker]) if (t && !mapa('ativo').has(`${mercado}:${t}`) && !novos.has(`${mercado}:${t}`)) { novos.add(`${mercado}:${t}`); salvar.push(['ativo', novoAtivo(mercado, t, moeda)]); }
     if (p.substitui) excluir.push(['provento', p.substitui]);
     salvar.push([p.destino, { ...dados, ativoId: id, origem: { ...origem, linha: p.n } }]);
   }
   await aplicar({ salvar, excluir });
+  if (fila.length) {
+    [s, ...fila] = fila; aviso(`${escolhidas.length} lançamentos gravados. Agora confira ${s.arquivo}.`);
+    scrollTo(0, 0); if (s.abas) prepararAba(); else { rever(); acoes.redesenhar(); } return;
+  }
   const so = escolhidas.every(p => p.destino === 'provento'); s = null;
   aviso(`${escolhidas.length} ${escolhidas.length === 1 ? 'lançamento gravado' : 'lançamentos gravados'}. Para voltar atrás, use Operações › Importações.`);
   location.hash = so ? '#/proventos' : '#/posicoes';
@@ -148,5 +176,5 @@ export function aposMontar(raiz) {
   const z = raiz.querySelector('[data-soltar]'); if (!z) return;
   z.addEventListener('dragover', e => { e.preventDefault(); z.classList.add('sobre'); });
   z.addEventListener('dragleave', () => z.classList.remove('sobre'));
-  z.addEventListener('drop', e => { e.preventDefault(); z.classList.remove('sobre'); const a = e.dataTransfer.files[0]; if (a) receber(a).catch(x => aviso(x.message, { erro: true })); });
+  z.addEventListener('drop', e => { e.preventDefault(); z.classList.remove('sobre'); const l = [...e.dataTransfer.files]; if (l.length) receberVarios(l).catch(x => aviso(x.message, { erro: true })); });
 }

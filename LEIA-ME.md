@@ -25,9 +25,9 @@ Instale antes de importar. O iPhone separa os dados do app instalado dos dados d
 
 ## Começar com os seus dados
 
-1. Entre em <https://www.investidor.b3.com.br> e baixe em Excel os extratos **Negociação** e **Movimentação**. Se o período for longo, baixe um arquivo por ano.
-2. No Prumo, vá em **Importar** e abra primeiro a Negociação, depois a Movimentação.
-3. Confira a lista, corrija o que estiver marcado e grave. Nada entra antes disso.
+1. Entre em <https://www.investidor.b3.com.br> e baixe em Excel os extratos **Negociação** e **Movimentação**, com o período inteiro. Um arquivo de cada basta.
+2. No Prumo, vá em **Importar** e escolha os dois arquivos. A Negociação é conferida primeiro.
+3. Confira a lista, corrija o que estiver marcado e grave. Nada entra antes disso. A tela também compara a carteira com os saldos que a B3 informa no extrato.
 4. Para o que não está na B3, registre à mão ou use o modelo CSV, que se baixa na mesma tela.
 5. Para ter a rentabilidade ponderada pelo tempo desde o início, abra em **Ajustes › Histórico de preços** o arquivo COTAHIST do site da B3.
 6. Faça um backup em **Ajustes › Backup e exportação**.
@@ -39,7 +39,7 @@ Para conhecer o app antes, use **Ver demonstração**. Os ativos e preços são 
 | Arquivo | Formato | O que entra |
 |---|---|---|
 | B3 · Negociação | .xlsx, .csv | compras e vendas |
-| B3 · Movimentação | .xlsx, .csv | proventos, desdobramentos, grupamentos e bonificações |
+| B3 · Movimentação | .xlsx, .csv | proventos, aluguel recebido, desdobramentos, grupamentos, bonificações, trocas de código e direitos vendidos |
 | B3 · Proventos recebidos | .xlsx, .csv | proventos |
 | Modelo do Prumo | .csv | compras, vendas e proventos, inclusive do exterior |
 | Planilha própria | .xlsx, .csv | compras e vendas; você indica as colunas |
@@ -100,12 +100,14 @@ A chave vence a cada 180 dias. Para apagá-la deste Mac, use `node ferramentas/p
 
 ## Limitações
 
-- Não acompanha renda fixa, Tesouro Direto, fundos comuns, opções nem venda a descoberto.
+- Não acompanha renda fixa, Tesouro Direto, fundos comuns nem opções.
 - Não calcula imposto a pagar.
 - A lista pública da brapi traz o último preço, mas não a hora do negócio.
 - Sem o fechamento dos dias de compra e venda, a rentabilidade ponderada pelo tempo fica indisponível. A ponderada pelo dinheiro continua funcionando.
 - A Negociação da B3 não traz corretagem. Acrescente as taxas editando a operação.
-- O leitor dos extratos foi testado com planilhas montadas no formato da B3, não com um extrato real.
+- O extrato não traz o custo atribuído em bonificações. Procure o valor no aviso da empresa.
+- O custo de aluguel de ações tomadas não entra no cálculo.
+- O filtro por corretora não considera a transferência de papéis entre corretoras.
 
 ## Publicar
 

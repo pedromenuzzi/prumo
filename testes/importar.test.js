@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateRawSync, crc32 } from 'node:zlib';
 import { lerArquivo, lerCsv } from '../js/importar/planilha.js';
-import { identificar, propor, proporPluggy, normalizarTicker } from '../js/importar/reconhecer.js';
+import { identificar, nomeDaCorretora, propor, proporPluggy, normalizarTicker } from '../js/importar/reconhecer.js';
 import { conferir } from '../js/importar/conferir.js';
 import { lerNumero, lerData } from '../js/formato.js';
 import { ATIVOS, compra, provento } from './apoio.js';
@@ -76,7 +76,7 @@ for (const x of ['', 'x:']) {
     ], { x }));
     assert.equal(ident.tipo, 'negociacao');
     assert.deepEqual(ps.map(p => p.situacao), ['ok', 'ok', 'ignorar']);
-    assert.deepEqual({ ...ps[1].dados }, { tipo: 'venda', ticker: 'AAAA3', mercado: 'B3', data: '2025-01-23', quantidade: 40, preco: 12, taxas: 0, conta: 'INTER DTVM' });
+    assert.deepEqual({ ...ps[1].dados }, { tipo: 'venda', ticker: 'AAAA3', mercado: 'B3', data: '2025-01-23', quantidade: 40, preco: 12, taxas: 0, conta: 'Inter' });
   });
 }
 
@@ -150,4 +150,96 @@ test('provento recebido substitui o anunciado; anunciado não duplica o recebido
   assert.deepEqual([r.incluir, r.substitui, r.duplicata], [true, 'anun', null]);
   const [a] = conferir([p(1, 'anunciado', 50, '2025-02-10')], { ...base, proventos: [provento('dividendo', A, '2025-02-10', 50)] });
   assert.equal(a.incluir, false); assert.match(a.duplicata, /idêntico/);
+});
+
+// ——— Casos vistos em extratos reais da B3, refeitos com ativos e valores fictícios ———
+const CAB_MOV = ['Entrada/Saída', 'Data', 'Movimentação', 'Produto', 'Instituição', 'Quantidade', 'Preço unitário', 'Valor da Operação'];
+const INST = 'INTER DISTRIBUIDORA DE TITULOS E VALORES MOBILIARIOS LTDA', OUTRA = 'XP INVESTIMENTOS CCTVM S/A';
+const mov = linhas => { const l = [CAB_MOV, ...linhas]; return propor(l, identificar(l)); };
+const carteira = (operacoes, extra = {}) => ({ ativos: new Map([...new Set(operacoes.map(o => o.ativoId))].map(i => [i, { id: i, ticker: i.slice(3), mercado: 'B3', moeda: 'BRL' }])), operacoes, eventos: [], proventos: [], cambioEm: () => null, ...extra });
+const op = (tipo, t, data, quantidade, preco) => ({ id: `${t}-${tipo}-${data}-${quantidade}`, tipo, ativoId: `B3:${t}`, data, quantidade, preco, taxas: 0, criadoEm: '' });
+const incluidas = ps => ps.filter(p => p.incluir);
+
+test('troca de código: mesma empresa e mesma quantidade viram um evento', () => {
+  const linhas = [
+    ['Credito', '02/05/2024', 'Dividendo', 'ZETA4 - ZETA - CIA DE ENERGIA', INST, 19, 1, 19],
+    ['Credito', '19/11/2024', 'Atualização', 'ZENA4 - ZETA - CIA DE ENERGIA', INST, 19, '-', '-'],
+    ['Credito', '20/12/2024', 'Atualização', 'ZENA4 - ZETA - CIA DE ENERGIA', INST, 19, '-', '-']
+  ], c = carteira([op('compra', 'ZETA4', '2024-01-10', 19, 20), op('venda', 'ZENA4', '2025-12-15', 19, 28)]);
+  const ps = conferir(mov(linhas), c), troca = ps.find(p => p.dados.tipo === 'troca');
+  assert.deepEqual([troca.ativoId, troca.dados.destinoId, troca.dados.data, troca.incluir], ['B3:ZETA4', 'B3:ZENA4', '2024-11-19', true]);
+  assert.equal(ps.filter(p => p.dados.tipo === 'troca').length, 1);
+  assert.match(ps[2].motivo, /confere: 19/);
+  // Desmarcar vale: o evento continua visível e a linha seguinte não o recria.
+  troca.manual = false; conferir(ps, c);
+  assert.equal(incluidas(ps).filter(p => p.dados.tipo === 'troca').length, 0);
+  assert.equal(ps[1].dados.tipo, 'troca');
+  // Depois de gravado, reimportar não propõe de novo.
+  const de_novo = conferir(mov(linhas), { ...c, eventos: [{ id: 'e', tipo: 'troca', ativoId: 'B3:ZETA4', destinoId: 'B3:ZENA4', data: '2024-11-19', de: 1, para: 1 }] });
+  assert.equal(de_novo.filter(p => p.destino === 'evento').length, 0);
+});
+
+test('liquidação que já está na carteira sai da revisão; a que falta fica para conferir', () => {
+  const c = carteira([op('compra', 'AAAA3', '2026-03-02', 60, 10), op('compra', 'AAAA3', '2026-03-02', 40, 10.1)]);
+  const ps = conferir(mov([
+    ['Credito', '04/03/2026', 'Transferência - Liquidação', 'AAAA3 - EMPRESA A', INST, 100, 10.04, 1004],
+    ['Credito', '10/04/2026', 'Transferência - Liquidação', 'AAAA3 - EMPRESA A', INST, 30, 11, 330]
+  ]), c);
+  assert.equal(ps[0].situacao, 'ignorar'); assert.match(ps[0].motivo, /Já está na carteira: compra de 02\/03\/2026/);
+  assert.equal(ps[1].situacao, 'atencao'); assert.equal(ps[1].incluir, false); assert.match(ps[1].checagens.join(), /Pode faltar uma operação/);
+});
+
+test('direito de subscrição entra sem custo só quando foi vendido', () => {
+  const linhas = [['Credito', '06/08/2026', 'Direito de Subscrição', 'AAAA1 - EMPRESA A', INST, 8, '-', '-'], ['Credito', '01/11/2023', 'Direito de Subscrição', 'FFFF12 - FUNDO F', INST, 3, '-', '-']];
+  const ps = conferir(mov(linhas), carteira([op('venda', 'AAAA1', '2026-08-07', 8, 0.29)]));
+  assert.deepEqual([ps[0].destino, ps[0].dados.preco, ps[0].incluir, ps[1].situacao], ['operacao', 0, true, 'ignorar']);
+  const c = carteira([op('venda', 'AAAA1', '2026-08-07', 8, 0.29), { ...ps[0].dados, id: 'd', ativoId: 'B3:AAAA1' }]);
+  assert.match(conferir(mov(linhas), c)[0].duplicata, /idêntico/);
+});
+
+test('aluguel de ações: crédito é renda, custo e movimentos de cobertura ficam fora', () => {
+  const ps = conferir(mov([
+    ['Credito', '28/06/2023', 'Empréstimo', 'AAAA3 - EMPRESA A', OUTRA, 0, '-', 0.04],
+    ['Debito', '17/05/2024', 'Empréstimo', 'AAAA3 - EMPRESA A', OUTRA, 0, '-', 0.24],
+    ['Credito', '11/04/2024', 'Transferência - Liquidação', 'AAAA3 - EMPRESA A', OUTRA, 17, '-', '-']
+  ]), carteira([op('compra', 'AAAA3', '2023-01-02', 20, 10)]));
+  assert.deepEqual([ps[0].destino, ps[0].dados.tipo, ps[0].dados.valorBruto], ['provento', 'aluguel', 0.04]);
+  assert.match(ps[1].motivo, /Custo de aluguel de ações \(R\$ 0,24\)/);
+  assert.equal(ps[2].situacao, 'ignorar');
+});
+
+test('venda sem saldo com aluguel tomado na época vira venda a descoberto', () => {
+  const c = carteira([op('venda', 'AAAA3', '2024-11-08', 17, 16.38), op('compra', 'AAAA3', '2025-04-10', 17, 16.06)]);
+  const ps = conferir(mov([['Debito', '20/01/2025', 'Empréstimo', 'AAAA3 - EMPRESA A', OUTRA, 17, '-', '-']]), c);
+  assert.deepEqual([ps[0].destino, ps[0].dados.tipo, ps[0].dados.data, ps[0].incluir], ['evento', 'descoberto', '2024-11-08', true]);
+  ps[0].manual = false; conferir(ps, c);
+  assert.deepEqual([ps[0].dados.tipo, ps[0].incluir], ['descoberto', false]);
+  // Sem aluguel tomado, uma venda sem saldo continua sendo um erro a resolver.
+  assert.equal(conferir(mov([['Credito', '20/01/2025', 'Dividendo', 'AAAA3 - EMPRESA A', OUTRA, 17, 1, 17]]), c).some(p => p.destino === 'evento'), false);
+});
+
+test('saldo da B3 diferente da carteira é apontado', () => {
+  const ps = conferir(mov([['Credito', '10/09/2024', 'Atualização', 'AAAA3 - EMPRESA A', INST, 17, '-', '-']]), carteira([op('compra', 'AAAA3', '2024-01-02', 12, 10)]));
+  assert.deepEqual([ps[0].saldoB3, ps[0].saldoCarteira], [17, 12]); assert.match(ps[0].motivo, /mostrava 17; na carteira havia 12/);
+});
+
+test('JCP: bruto pela alíquota quando o unitário vem arredondado; dividendo não ganha imposto falso', () => {
+  const ps = mov([
+    ['Credito', '01/12/2026', 'Juros Sobre Capital Próprio', 'AAAA3 - EMPRESA A', INST, 408, 0.017, 5.8],
+    ['Credito', '27/12/2024', 'Juros Sobre Capital Próprio', 'AAAA3 - EMPRESA A', INST, 151, 0.176, 22.66],
+    ['Credito', '01/12/2025', 'Dividendo', 'AAAA3 - EMPRESA A', INST, 408, 0.018, 7.18]
+  ]);
+  assert.deepEqual([ps[0].dados.valorBruto, ps[0].dados.imposto], [7.03, 1.23]);
+  assert.deepEqual([ps[1].dados.valorBruto, ps[1].dados.imposto], [26.66, 4]);
+  assert.deepEqual([ps[2].dados.valorBruto, ps[2].dados.imposto], [7.18, 0]);
+});
+
+test('bonificação sem custo no extrato pede o valor atribuído', () => {
+  const ps = conferir(mov([['Credito', '28/11/2025', 'Bonificação em Ativos', 'AAAA3 - EMPRESA A', INST, 4, '-', '-']]), carteira([op('compra', 'AAAA3', '2024-01-02', 10, 40)]));
+  assert.equal(ps[0].dados.percentual, 40); assert.match(ps[0].avisos.join(), /custo atribuído/); assert.equal(ps[0].incluir, true);
+});
+
+test('nome da corretora fica curto e igual ao digitado', () => {
+  const casos = { [INST]: 'Inter', [OUTRA]: 'XP Investimentos', 'ITAU UNIBANCO S.A.': 'Itau Unibanco', 'BTG PACTUAL CTVM S.A.': 'BTG Pactual', 'CLEAR CORRETORA - GRUPO XP': 'Clear', 'Inter': 'Inter', '': '' };
+  for (const [de, para] of Object.entries(casos)) assert.equal(nomeDaCorretora(de), para);
 });

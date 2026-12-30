@@ -11,8 +11,8 @@ import { MOEDAS } from './fontes/bcb.js';
 import { resolver } from './fontes/brapi.js';
 import { cambioDoDia, aliquotaJcp, atualizar } from './atualizar.js';
 
-export const TIPOS_PROVENTO = { dividendo: 'Dividendo', jcp: 'JCP', rendimento: 'Rendimento de fundo', amortizacao: 'Amortização', outro: 'Outro' };
-export const TIPOS_EVENTO = { desdobramento: 'Desdobramento', grupamento: 'Grupamento', bonificacao: 'Bonificação', troca: 'Troca de código ou incorporação' };
+export const TIPOS_PROVENTO = { dividendo: 'Dividendo', jcp: 'JCP', rendimento: 'Rendimento de fundo', amortizacao: 'Amortização', aluguel: 'Aluguel de ações', outro: 'Outro' };
+export const TIPOS_EVENTO = { desdobramento: 'Desdobramento', grupamento: 'Grupamento', bonificacao: 'Bonificação', troca: 'Troca de código ou incorporação', descoberto: 'Venda a descoberto' };
 export const TIPOS_CAIXA = { saldo: 'Saldo informado', aporte: 'Aporte', retirada: 'Retirada', rendimento: 'Rendimento do caixa', tarifa: 'Tarifa', cambio: 'Conversão de moeda' };
 
 const pt = v => (v == null || !Number.isFinite(v) ? '' : String(+v.toPrecision(15)).replace('.', ','));
@@ -164,7 +164,7 @@ acoes.operacao = ({ id, ativo: ativoId, tipo }) => {
     },
     async aoSalvar(d) {
       const l = leitor(d), a = sel.exigir(l.erros);
-      const r = { ...op, tipo: d.tipo, data: l.data('data'), quantidade: l.num('quantidade', { rotulo: 'Quantidade' }), preco: l.num('preco', { rotulo: 'Preço' }), taxas: l.num('taxas', { opcional: true, zero: true }) ?? 0, cambio: a && a.moeda !== 'BRL' ? l.num('cambio', { opcional: true }) : undefined, conta: d.conta.trim(), nota: d.nota.trim() || undefined };
+      const r = { ...op, tipo: d.tipo, data: l.data('data'), quantidade: l.num('quantidade', { rotulo: 'Quantidade' }), preco: l.num('preco', { rotulo: 'Preço', zero: d.tipo === 'compra' }), taxas: l.num('taxas', { opcional: true, zero: true }) ?? 0, cambio: a && a.moeda !== 'BRL' ? l.num('cambio', { opcional: true }) : undefined, conta: d.conta.trim(), nota: d.nota.trim() || undefined };
       l.fim(); r.ativoId = a.id;
       if (!op) r.origem = { tipo: 'manual' };
       const falta = faltaSaldo(r, op?.id);
@@ -184,7 +184,7 @@ function faltaSaldo(r, idEditado) {
   const alerta = ops => calcular({ ativos, operacoes: ops, eventos: lista('evento') }).get(r.ativoId)?.alertas.filter(x => x.tipo === 'venda') ?? [];
   const antes = new Set(alerta(lista('operacao')).map(x => x.id)), novos = alerta(operacoes).filter(x => !antes.has(x.id) || x.id === (r.id ?? 'nova'));
   if (!novos.length) return null;
-  return novos.some(x => x.id === (r.id ?? 'nova')) ? novos.find(x => x.id === (r.id ?? 'nova')).texto.replace(' Falta registrar uma compra ou um evento anterior; o excedente ficou fora do cálculo.', ' Registre antes a compra que falta.') : `Com esta mudança, uma venda posterior ficaria sem saldo. ${novos[0].texto}`;
+  return novos.some(x => x.id === (r.id ?? 'nova')) ? novos.find(x => x.id === (r.id ?? 'nova')).texto.replace(' Falta registrar uma compra ou um evento anterior; o excedente ficou fora do cálculo.', ' Registre antes a compra que falta. Se foi venda a descoberto, registre o evento “Venda a descoberto” na mesma data.') : `Com esta mudança, uma venda posterior ficaria sem saldo. ${novos[0].texto}`;
 }
 async function apagar(tipo, r, nome) {
   if (!(await confirmar({ titulo: 'Excluir?', texto: `Excluir ${nome}? As posições e a rentabilidade serão recalculadas.`, sim: 'Excluir' }))) return false;
@@ -210,7 +210,8 @@ acoes.evento = ({ id, ativo: ativoId }) => {
       sel = ligarSeletor(form, mapa('ativo').get(ev?.destinoId));
       const rever = () => {
         const t = form.elements.tipo.value, a = mapa('ativo').get(form.elements.origem.value), n = k => f.lerNumero(form.elements[k].value), e = visao({}).calc.get(a.id);
-        form.querySelector('[data-de=proporcao]').hidden = t === 'bonificacao'; form.querySelector('[data-de=bonificacao]').hidden = t !== 'bonificacao'; form.querySelector('[data-de=troca]').hidden = t !== 'troca';
+        form.querySelector('[data-de=proporcao]').hidden = t === 'bonificacao' || t === 'descoberto'; form.querySelector('[data-de=bonificacao]').hidden = t !== 'bonificacao'; form.querySelector('[data-de=troca]').hidden = t !== 'troca';
+        if (t === 'descoberto') { form.querySelector('[data-resumo]').textContent = `A partir dessa data, você pode vender ${a.ticker} sem ter saldo. A posição fica negativa até a recompra.`; return; }
         const q = e && dataValida(form.elements.data.value) ? situacaoEm(e, somarDias(form.elements.data.value, -1)).q : 0, novo = t === 'bonificacao' ? q * (1 + (n('percentual') ?? 0) / 100) : q * n('para') / n('de');
         form.querySelector('[data-resumo]').textContent = !q ? `Você não tinha ${a.ticker} na véspera dessa data: o evento não terá efeito.` : Number.isFinite(novo) ? `${f.quantidade(q)} ${a.ticker} viram ${f.quantidade(novo)}.${novo % 1 && a.mercado === 'B3' ? ' A fração é vendida em leilão: registre depois uma venda com o valor recebido.' : ''}` : '';
       };
@@ -221,7 +222,7 @@ acoes.evento = ({ id, ativo: ativoId }) => {
     async aoSalvar(d) {
       const l = leitor(d), r = { id: ev?.id, tipo: d.tipo, ativoId: d.origem, data: l.data('data'), origem: ev?.origem ?? { tipo: 'manual' } }; let novo = [];
       if (d.tipo === 'bonificacao') Object.assign(r, { percentual: l.num('percentual', { rotulo: 'Percentual' }), custoUnitario: l.num('custoUnitario', { opcional: true, zero: true }) ?? 0 });
-      else Object.assign(r, { de: l.num('de'), para: l.num('para') });
+      else if (d.tipo !== 'descoberto') Object.assign(r, { de: l.num('de'), para: l.num('para') });
       if (d.tipo === 'desdobramento' && r.para <= r.de) l.erros.para = 'No desdobramento a quantidade aumenta. Para diminuir, use grupamento.';
       if (d.tipo === 'grupamento' && r.para >= r.de) l.erros.para = 'No grupamento a quantidade diminui. Para aumentar, use desdobramento.';
       if (d.tipo === 'troca') { const a = sel.exigir(l.erros); if (a?.id === d.origem) l.erros.ativo = 'Escolha um código diferente do atual.'; if (a) { r.destinoId = a.id; novo = salvarAtivoSeNovo(a); if (a.moeda !== mapa('ativo').get(d.origem).moeda) l.erros.ativo = 'A troca precisa ser entre ativos da mesma moeda.'; } }

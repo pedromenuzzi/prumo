@@ -33,7 +33,7 @@ export class Precos {
     if (!lista) {
       const porData = new Map();
       // Sem fechamento no dia, o preço que você pagou ou recebeu é um preço real de mercado daquela data.
-      for (const o of this.ops.get(id) ?? []) porData.set(o.data, { data: o.data, valor: o.preco, fonte: 'operacao', base: 0 });
+      for (const o of this.ops.get(id) ?? []) if (o.preco > 0) porData.set(o.data, { data: o.data, valor: o.preco, fonte: 'operacao', base: 0 });
       for (const [data, [valor, fonte, base = 0, obtido]] of Object.entries(this.series.get(id)?.pontos ?? {})) porData.set(data, { data, valor, fonte, base, obtido });
       lista = [...porData.values()].sort((a, b) => (a.data < b.data ? -1 : 1));
       this.indice.set(id, lista);

@@ -20,7 +20,7 @@ export function visao(f = filtro) {
   const estados = [...calc.values()].filter(e => (!f.mercado || e.ativo.mercado === f.mercado) && (!f.classe || e.ativo.classe === f.classe));
   const filtrado = Boolean(f.mercado || f.classe || f.conta);
 
-  const posicoes = estados.filter(e => e.q > 0).map(e => posicao(e, precos, dia));
+  const posicoes = estados.filter(e => Math.abs(e.q) > 1e-8).map(e => posicao(e, precos, dia));
   const caixa = calcularCaixa({ f, precos, dia, operacoes, proventos, ativos });
   const comValor = posicoes.filter(p => p.valorBRL != null), semCotacao = posicoes.filter(p => p.valorBRL == null);
   const investido = soma(comValor, 'valorBRL'), patrimonio = investido + caixa.totalBRL;
@@ -44,12 +44,12 @@ export function posicao(e, precos, dia) {
   const { ativo, q, pm, pmBRL, custo, custoBRL } = e, cot = precos.atual(ativo.id, dia), fx = precos.cambioAtual(ativo.moeda, dia);
   const p = { id: ativo.id, ativo, estado: e, q, pm, pmBRL: fin(pmBRL), custo, custoBRL: fin(custoBRL), cot, fx, valor: null, valorBRL: null, ganho: null, ganhoBRL: null };
   if (cot) {
-    p.preco = cot.valor; p.valor = q * cot.valor; p.ganho = p.valor - custo; p.ganhoPct = custo > 0 ? p.ganho / custo : null;
+    p.preco = cot.valor; p.valor = q * cot.valor; p.ganho = p.valor - custo; p.ganhoPct = custo ? p.ganho / Math.abs(custo) : null;
     p.difPM = cot.valor - pm; p.difPMPct = pm > 0 ? p.difPM / pm : null;
     if (fx) {
       p.valorBRL = p.valor * fx.valor;
       if (p.custoBRL != null) {
-        p.ganhoBRL = p.valorBRL - custoBRL; p.ganhoBRLPct = custoBRL > 0 ? p.ganhoBRL / custoBRL : null;
+        p.ganhoBRL = p.valorBRL - custoBRL; p.ganhoBRLPct = custoBRL ? p.ganhoBRL / Math.abs(custoBRL) : null;
         // Parte do preço: o que o ativo andou na moeda dele. Parte do câmbio: o que a moeda andou sobre o seu custo.
         p.efeitoPreco = p.ganho * fx.valor; p.efeitoCambio = custo * fx.valor - custoBRL;
       }

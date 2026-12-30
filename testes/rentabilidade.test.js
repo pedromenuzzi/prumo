@@ -130,3 +130,12 @@ test('TIR confere com cálculo independente', () => {
   perto(assert, ponderadaPeloDinheiro(100, 220, [{ data: '2025-02-21', valor: 100 }], '2025-01-01', '2025-04-11'), x - 1, 1e-9);
   perto(assert, ponderadaPeloDinheiro(100, 0, [], '2025-01-01', '2025-04-11'), -1, 1e-6);
 });
+
+test('sem posição no período não há retorno; venda a descoberto isolada não ganha taxa', () => {
+  const op = (tipo, data, q, p) => ({ id: tipo + data, tipo, ativoId: 'B3:AAAA3', data, quantidade: q, preco: p, taxas: 0 });
+  const m = montar({ operacoes: [op('venda', '2024-11-08', 17, 16.38), op('compra', '2025-04-10', 17, 16.06)], eventos: [{ id: 'd', tipo: 'descoberto', ativoId: 'B3:AAAA3', data: '2024-11-08' }] });
+  const per = perimetroDeTitulos(m.estados, m.precos, '2026-12-30');
+  assert.equal(periodo(per, '2025-12-31', '2026-12-30', '2026-12-30'), null);
+  const tudo = periodo(per, null, '2026-12-30', '2026-12-30');
+  perto(assert, tudo.resultado, 17 * (16.38 - 16.06)); assert.equal(tudo.mwr.valor, null); assert.equal(tudo.twr.valor, null);
+});

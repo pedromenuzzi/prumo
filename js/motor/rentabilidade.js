@@ -47,7 +47,7 @@ function avaliar(estados, precos, data, atual = false) {
   let valor = 0; const faltando = [];
   for (const e of estados) {
     const { q } = situacaoEm(e, data);
-    if (q < ZERO) continue;
+    if (Math.abs(q) < ZERO) continue;
     const p = atual ? precos.atual(e.id, data) : precos.em(e.id, data);
     const fx = atual ? precos.cambioAtual(e.ativo.moeda, data) : precos.cambio(e.ativo.moeda, data);
     if (!p) faltando.push({ id: e.id, data });
@@ -76,6 +76,8 @@ export function periodo(per, S, E, hoje) {
   }
   const vIni = inicio === antesDeTudo ? { valor: 0, faltando: [] } : per.valorEm(inicio);
   const vFim = noFim();
+  // Nada em carteira e nenhum dinheiro movimentado: não há retorno a mostrar.
+  if (!entradas && !saidas && !vIni.faltando.length && !vFim.faltando.length && Math.abs(vIni.valor) < ZERO && Math.abs(vFim.valor) < ZERO) return null;
   const semCambio = Number.isNaN(entradas) || Number.isNaN(saidas);
   const completo = !vIni.faltando.length && !vFim.faltando.length && !semCambio;
   const faltandoNasPontas = [...vIni.faltando, ...vFim.faltando];
@@ -98,11 +100,12 @@ export function periodo(per, S, E, hoje) {
 function ponderadaPeloTempo(per, S, E, dias, vIni, vFim) {
   const faltando = new Map();
   const anotar = v => { for (const x of v.faltando) faltando.set(`${x.id}|${x.data}`, x); return v.valor; };
-  let base = anotar(vIni), acumulado = 1, ultimo = S;
+  let base = anotar(vIni), acumulado = 1, ultimo = S, negativo = base < -ZERO;
   for (const d of [...dias.keys()].sort()) {
     const { liquido, entrou, saiu } = dias.get(d);
     if (!entrou && !saiu) continue;
     const vDia = d === E ? anotar(vFim) : anotar(per.valorEm(d));
+    if (vDia < -ZERO) negativo = true;
     if (liquido > ZERO) {
       // Dinheiro novo entra no começo do dia: antes dele, fecha-se o retorno acumulado até a véspera.
       const vespera = somarDias(d, -1);
@@ -117,6 +120,8 @@ function ponderadaPeloTempo(per, S, E, dias, vIni, vFim) {
     base = vDia; ultimo = d;
   }
   if (E > ultimo) { const v = anotar(vFim); if (base > ZERO) acumulado *= v / base; }
+  // Com valor negativo (só venda a descoberto) não existe base para um percentual.
+  if (negativo) return { valor: null, faltando: [...faltando.values()] };
   return faltando.size || !Number.isFinite(acumulado) ? { valor: null, faltando: [...faltando.values()] } : { valor: acumulado - 1, faltando: [] };
 }
 
@@ -124,6 +129,8 @@ function ponderadaPeloTempo(per, S, E, dias, vIni, vFim) {
 export function ponderadaPeloDinheiro(v0, v1, fluxos, S, E) {
   const T = diasEntre(S, E);
   const f = [];
+  // Venda a descoberto isolada: o dinheiro sai antes de entrar, e uma taxa sobre isso não significa nada.
+  if (Math.abs(v0) <= ZERO) { const primeiro = fluxos.filter(x => x.data > S && x.data <= E && x.valor).sort((a, b) => (a.data < b.data ? -1 : a.data > b.data ? 1 : b.valor - a.valor))[0]; if (primeiro?.valor < 0) return null; } else if (v0 < 0) return null;
   if (v0 > ZERO) f.push([v0, 1]);
   for (const x of fluxos) if (x.data > S && x.data <= E && x.valor) f.push([x.valor, (diasEntre(x.data, E) + (x.valor > 0 ? 1 : 0)) / T]);
   if (!f.some(([v]) => v > 0)) return null;
@@ -151,7 +158,7 @@ export function ultimaSessao(estados, precos, hoje) {
   for (const e of estados) {
     const c = precos.atual(e.id, hoje);
     const dia = c?.referencia ?? hoje, antes = situacaoEm(e, somarDias(dia, -1)), depois = situacaoEm(e, dia);
-    if (antes.q < ZERO && depois.q < ZERO) continue;
+    if (Math.abs(antes.q) < ZERO && Math.abs(depois.q) < ZERO) continue;
     const fx1 = precos.cambioAtual(e.ativo.moeda, hoje), fx0 = precos.cambio(e.ativo.moeda, somarDias(dia, -1));
     if (!c || c.anterior == null || !fx1 || !fx0) { faltando.push({ id: e.id, data: dia }); continue; }
     if (!sessao || dia > sessao) sessao = dia;
