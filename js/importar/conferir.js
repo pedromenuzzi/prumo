@@ -16,7 +16,7 @@ export const idDoAtivo = d => (d.ticker && d.mercado ? `${d.mercado}:${d.ticker}
  * @param cobertoAte (conta) => último dia que um extrato da B3 já importado cobre | null
  * @param conhecido (mercado, ticker) => dados de catálogo | null | undefined (undefined = catálogo indisponível)
  */
-export function conferir(propostas, { ativos, operacoes, eventos, proventos, conhecido = () => undefined, cobertoAte = () => null, cambioEm }) {
+export function conferir(propostas, { ativos, operacoes, eventos, proventos, previstos = [], conhecido = () => undefined, cobertoAte = () => null, cambioEm }) {
   const existentes = new Map(), externos = new Set();
   const contar = k => existentes.set(k, (existentes.get(k) ?? 0) + 1);
   for (const [destino, lista] of [['operacao', operacoes], ['provento', proventos], ['evento', eventos]]) for (const x of lista) { contar(assinatura(destino, x, x.ativoId) + (x.status === 'anunciado' ? '|anunciado' : '')); if (x.externoId) externos.add(x.externoId); }
@@ -70,7 +70,7 @@ export function conferir(propostas, { ativos, operacoes, eventos, proventos, con
     p.checagens.push(p.dados.tipo === 'bonificacao' ? `Calculado: ${qtdBR(novas)} novas sobre ${qtdBR(q)} em carteira.` : `Calculado pela sua posição: ${qtdBR(q)} viraram ${qtdBR(p.dados.para)}.`);
   }
 
-  if (temCarteira) { liquidacoesConhecidas(propostas, operacoes); casarComBanco(propostas, operacoes, proventos); }
+  if (temCarteira) { liquidacoesConhecidas(propostas, operacoes); casarComBanco(propostas, operacoes, proventos, previstos); }
   for (const p of propostas) if (p.banco && !p.duplicata && !p.resolvida && p.destino !== 'ignorar' && (p.dados.data ?? p.dados.dataPagamento) <= (cobertoAte(p.dados.conta) ?? '')) p.antiga = true;
   for (const p of propostas) if (p.antiga) p.checagens.push('O extrato da B3 que você importou cobre esta data e não mostra este lançamento. Marque só se tiver certeza.');
   trocasDeCodigo(propostas, () => calcular(base()));
@@ -123,7 +123,7 @@ function liquidacoesConhecidas(propostas, operacoes) {
  * Casa o que o banco informa com o que já está na carteira, um para um: cada lançamento da carteira explica só um do banco.
  * O banco pode partir um negócio em vários e usar outra data (no Tesouro, a B3 mostra o dia seguinte ao pedido), então compara o total do dia.
  */
-function casarComBanco(propostas, operacoes, proventos) {
+function casarComBanco(propostas, operacoes, proventos, previstos) {
   const juntar = (lista, id) => { const m = new Map(); for (const x of lista) { const d = x.dados ?? x, k = `${id(x)}|${d.tipo}|${d.data}`, g = m.get(k) ?? m.set(k, { id: id(x), tipo: d.tipo, data: d.data, q: 0, v: 0, itens: [] }).get(k); g.q += d.quantidade; g.v += d.quantidade * d.preco; g.itens.push(x); } return [...m.values()]; };
   const valida = p => p.ativoId && !p.erros.length && !p.falhas.length, doBanco = propostas.filter(p => p.banco && valida(p)), idsDoBanco = new Set(doBanco.map(p => p.dados.externoId));
   const pendentes = juntar(doBanco.filter(p => p.destino === 'operacao' && !/identificador/.test(p.duplicata ?? '')), p => p.ativoId), livres = new Set(juntar(operacoes.filter(o => !idsDoBanco.has(o.externoId)), o => o.ativoId));
@@ -141,6 +141,7 @@ function casarComBanco(propostas, operacoes, proventos) {
     p.duplicata = null; const livresP = proventos.filter(x => !usados.has(x.id) && !idsDoBanco.has(x.externoId)), antes = p.checagens.length;
     p.duplicata = parecida(p, { operacoes: [], proventos: livresP, aoAchar: x => usados.add(x.id) });
     if (p.duplicata) { p.resolvida = p.motivo = `Já está na carteira. ${p.duplicata}`; p.duplicata = null; p.checagens.length = antes; }
+    else if (!p.substitui) completar(p, previstos);
   }
   // Ao contrário: o extrato da B3 traz, somado, um negócio que já veio do banco.
   const vindas = juntar(operacoes.filter(o => o.externoId), o => o.ativoId);
@@ -190,6 +191,15 @@ function compararSaldos(propostas, simulada) {
 const usavel = (p, destino) => p.destino === destino && p.ativoId && !p.erros.length && !p.falhas.length && !p.duplicata && p.manual !== false && !((p.liquidacao || p.antiga) && p.manual == null);
 const registro = p => ({ ...p.dados, id: `proposta-${p.n}`, ativoId: p.ativoId });
 
+const liquido = x => x.valorBruto - (x.imposto || 0);
+/** O banco só traz o líquido e nem sempre o tipo; o anúncio da empresa completa. */
+function completar(p, anuncios) {
+  const d = p.dados, v = liquido(d), o = anuncios.find(x => x.ativoId === p.ativoId && x.dataPagamento && (d.tipo === 'outro' || x.tipo === d.tipo) && Math.abs(diasEntre(x.dataPagamento, d.dataPagamento)) <= 5 && Math.abs(liquido(x) - v) <= Math.max(0.05, v * 0.01));
+  if (!o) return;
+  if (d.tipo === 'outro') { d.tipo = o.tipo; p.avisos = []; }
+  if (!d.imposto && o.imposto) { d.imposto = o.imposto; d.valorBruto = Math.round((v + o.imposto) * 100) / 100; }
+}
+
 function parecida(p, { operacoes, proventos, aoAchar = () => {} }) {
   const d = p.dados;
   if (p.destino === 'operacao') {
@@ -197,14 +207,12 @@ function parecida(p, { operacoes, proventos, aoAchar = () => {} }) {
     if (o) return `Parecida com a ${o.tipo} de ${qtdBR(o.quantidade)} em ${dataBR(o.data)}.`;
   }
   if (p.destino === 'provento') {
-    const liquido = x => x.valorBruto - (x.imposto || 0), v = liquido(d);
+    const v = liquido(d);
     const o = proventos.find(x => x.ativoId === p.ativoId && (x.tipo === d.tipo || x.tipo === 'outro' || d.tipo === 'outro') && x.dataPagamento && Math.abs(diasEntre(x.dataPagamento, d.dataPagamento)) <= 5 && Math.abs(liquido(x) - v) <= Math.max(0.05, v * 0.01));
     if (o) aoAchar(o);
     if (o?.status === 'anunciado' && d.status === 'recebido') {
       p.substitui = o.id;
-      // O banco só traz o líquido e nem sempre o tipo; o anúncio da empresa completa.
-      if (p.banco && d.tipo === 'outro') { d.tipo = o.tipo; p.avisos = []; }
-      if (p.banco && !d.imposto && o.imposto) { d.imposto = o.imposto; d.valorBruto = Math.round((v + o.imposto) * 100) / 100; }
+      if (p.banco) completar(p, [o]);
       p.checagens.push(`Confirma o provento anunciado para ${dataBR(o.dataPagamento)}, que será substituído por este.`); return null;
     }
     if (o) return `Parecido com o provento ${o.status} de ${dataBR(o.dataPagamento)}.`;

@@ -65,6 +65,8 @@ Lançamentos que já existem aparecem como "possível duplicidade" e ficam desma
 | Câmbio | PTAX de venda do [Banco Central](https://olinda.bcb.gov.br) | não | datas consultadas |
 | Fechamentos antigos da B3 | arquivo COTAHIST, aberto por você | não | nada |
 
+Pagamento anunciado entra sozinho em **A receber**, sem virar lançamento. O recebimento chega pelo banco ou pelo extrato da B3. A tela lista os ativos que ficaram sem consulta.
+
 Cada cotação mostra data e fonte. Quando falta preço, o Prumo diz que não há cotação e deixa o ativo fora do patrimônio. Ele nunca estima um preço.
 
 O Tesouro aparece pelo preço de resgate, bruto: imposto de renda e taxa de custódia não são descontados. O preço de um dia sai na manhã do dia útil seguinte.

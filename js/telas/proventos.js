@@ -1,4 +1,4 @@
-import { html, acoes, aviso, nota } from '../ui.js';
+import { html, acoes, aviso } from '../ui.js';
 import * as f from '../formato.js';
 import { estado, lista, mapa, demo, gravarMercado } from '../estado.js';
 import { visao, filtro } from '../visao.js';
@@ -8,32 +8,35 @@ import { grupoDe } from '../motor/alocacao.js';
 import { grafico, pizza } from '../graficos.js';
 import { filtros, boasVindas, quadro, segmentos, tabelaAnual } from './comum.js';
 import { TIPOS_PROVENTO } from '../formularios.js';
-import { buscarProventos, jaRegistrado } from '../atualizar.js';
+import { buscarProventos, aReceber } from '../atualizar.js';
 import { abrirConferencia } from './importar.js';
 
 export const titulo = 'Proventos';
 let limite = 15;
 acoes.maisProventos = () => { limite += 200; acoes.redesenhar(); };
+/** Consulta as empresas e guarda a previsão. Pagamento futuro só aparece em “A receber”; o resto passa pela conferência. */
+async function consultar() {
+  const r = await buscarProventos();
+  await gravarMercado({ meta: { anunciados: { em: new Date().toISOString(), propostas: r.propostas, semFonte: r.falhas.filter(x => x.semFonte).map(x => x.id) } } });
+  return r;
+}
 acoes.buscarAnunciados = async (_, el) => {
   if (demo()) return aviso('Na demonstração não há consulta à internet.');
   el.disabled = true; el.textContent = 'Consultando…';
   try {
-    const { propostas, falhas } = await buscarProventos();
-    if (propostas.length) return abrirConferencia(propostas, { nome: 'Proventos e eventos da brapi.dev', arquivo: 'brapi.dev', falhas });
-    aviso(falhas.length ? falhas.slice(0, 2).map(x => x.texto).join(' ') : 'Nenhum provento ou evento novo para os seus ativos.', { erro: Boolean(falhas.length) });
+    const { propostas, falhas } = await consultar(), conferir = propostas.filter(p => !p.erros.length && !(p.destino === 'provento' && p.dados.dataPagamento >= hoje())), erros = falhas.filter(x => !x.semFonte), n = previstos().length;
+    if (conferir.length) return abrirConferencia(conferir, { nome: 'Proventos e eventos da brapi.dev', arquivo: 'brapi.dev', falhas });
+    aviso(erros.length ? erros.slice(0, 2).map(x => x.texto).join(' ') : n ? `Atualizado: ${n} ${n === 1 ? 'pagamento' : 'pagamentos'} a receber.` : 'Nenhum pagamento novo nas empresas consultadas.', { erro: Boolean(erros.length) });
   } finally { el.disabled = false; el.textContent = 'Buscar anunciados'; }
 };
-/** Ao abrir a tela, procura pagamentos anunciados no máximo duas vezes por dia. Só avisa: quem grava é você, na conferência. */
+/** Ao abrir a tela, consulta no máximo duas vezes por dia. */
 let procurando = false;
 export async function aposMontar() {
-  const a = estado.meta.anunciados; if (procurando || demo() || !navigator.onLine || !lista('operacao').length || (a && Date.now() - new Date(a.em) < 12 * 3600e3)) return;
+  const a = estado.meta.anunciados; if (procurando || demo() || !navigator.onLine || !lista('operacao').length || (a?.semFonte && Date.now() - new Date(a.em) < 12 * 3600e3)) return;
   procurando = true;
-  try { const { propostas } = await buscarProventos(); await gravarMercado({ meta: { anunciados: { em: new Date().toISOString(), propostas } } }); }
-  catch (e) { console.warn('Anunciados:', e.message); } finally { procurando = false; }
+  try { await consultar(); } catch (e) { console.warn('Anunciados:', e.message); } finally { procurando = false; }
 }
-const novos = () => (estado.meta.anunciados?.propostas ?? []).filter(p => p.destino === 'provento' && p.dados.dataPagamento >= hoje() && !jaRegistrado(p.dados, `B3:${p.dados.ticker}`, lista('provento')));
-acoes.verAnunciados = () => abrirConferencia(structuredClone(novos()), { nome: 'Proventos anunciados', arquivo: 'brapi.dev', falhas: [] });
-const avisoDeNovos = () => { const l = demo() ? [] : novos(); return l.length ? nota(html`<p><b>${l.length === 1 ? 'Há 1 pagamento anunciado' : `Há ${l.length} pagamentos anunciados`} que você ainda não registrou</b>: ${[...new Set(l.map(p => p.dados.ticker))].join(', ')}, ${f.moeda(l.reduce((s, p) => s + p.dados.valorBruto - (p.dados.imposto || 0), 0))} líquidos.</p><p><button class="link" data-acao="verAnunciados">Conferir e adicionar</button></p>`) : ''; };
+const previstos = () => (demo() ? [] : aReceber(estado.meta.anunciados?.propostas, lista('provento')));
 let modo = 'doze', escolhido = null;
 acoes.modoProventos = ({ v }) => { modo = v; escolhido = null; acoes.redesenhar(); };
 const FATIAS = 6;
@@ -41,7 +44,8 @@ const FATIAS = 6;
 export function montar() {
   const v = visao(); if (v.vazio) return boasVindas();
   const emReais = p => { const a = mapa('ativo').get(p.ativoId), l = liquidoDoProvento(p); return a.moeda === 'BRL' ? l : l * (p.cambio || (v.precos.cambio(a.moeda, p.dataPagamento) ?? (p.status !== 'recebido' ? v.precos.cambioAtual(a.moeda, v.dia) : null))?.valor); };
-  const todos = lista('provento').filter(p => { const a = mapa('ativo').get(p.ativoId); return a && (!filtro.mercado || a.mercado === filtro.mercado) && (!filtro.classe || grupoDe(a.classe) === filtro.classe) && (!filtro.conta || (p.conta ?? '') === filtro.conta); }).map(p => ({ ...p, a: mapa('ativo').get(p.ativoId), brl: emReais(p) }));
+  const todos = [...lista('provento'), ...previstos()].filter(p => { const a = mapa('ativo').get(p.ativoId); return a && (!filtro.mercado || a.mercado === filtro.mercado) && (!filtro.classe || grupoDe(a.classe) === filtro.classe) && (!filtro.conta || (p.conta ?? '') === filtro.conta); }).map(p => ({ ...p, a: mapa('ativo').get(p.ativoId), brl: emReais(p) }));
+  const semFonte = demo() ? [] : (estado.meta.anunciados?.semFonte ?? []).filter(id => v.calc.get(id)?.q > 1e-8).map(id => mapa('ativo').get(id)?.ticker).filter(Boolean);
   const cabeca = html`${filtros({ periodo: false })}<div class="linha"><button class="botao pequeno" data-acao="provento">Novo</button><button class="botao pequeno" data-acao="buscarAnunciados">Buscar anunciados</button><a class="botao pequeno" href="#/importar">Importar</a></div>`;
   if (!todos.length) return html`<div class="pilha">${cabeca}<div class="cartao vazio"><p>Nenhum provento registrado${v.filtrado ? ' com estes filtros' : ''}. A planilha de Movimentação da B3 traz dividendos, JCP e rendimentos já pagos.</p></div></div>`;
   const soma = l => l.reduce((s, p) => s + (Number.isFinite(p.brl) ? p.brl : 0), 0), renda = todos.filter(p => p.status === 'recebido' && p.tipo !== 'amortizacao'), amort = todos.filter(p => p.status === 'recebido' && p.tipo === 'amortizacao'), anunciados = todos.filter(p => p.status === 'anunciado'), estimados = todos.filter(p => p.status === 'estimado');
@@ -53,19 +57,19 @@ export function montar() {
   const CORES = ['var(--s1)', 'var(--s2)', 'var(--s3)', 'var(--s4)', 'var(--s5)', 'var(--s6)'], fatias = [...maiores.map((x, i) => ({ ...x, cor: CORES[i] })), ...(resto.length ? [{ nome: `Outros ${resto.length}`, valor: soma(resto.map(x => ({ brl: x.valor }))), cor: 'var(--neutro)' }] : [])];
   const e = eixo.includes(escolhido) ? escolhido : null, doMes = e ? [...noEixo(anunciados, e), ...noEixo(renda, e)] : [];
   const passados = a => (a === v.dia.slice(0, 4) ? +v.dia.slice(5, 7) : 12), linhas = [...anos].reverse().map(a => { const ms = f.NOMES_MES.map((_, i) => { const m = `${a}-${String(i + 1).padStart(2, '0')}`; return m > v.dia.slice(0, 7) ? null : soma(renda.filter(p => mes(p) === m)); }), t = soma(renda.filter(p => ano(p) === a)); return { ano: a, meses: ms, total: t, media: t / passados(a) }; });
-  return html`<div class="pilha">${cabeca}${avisoDeNovos()}
+  return html`<div class="pilha">${cabeca}
     <section class="quadros" aria-label="Resumo dos proventos">
       ${quadro('Média por mês', f.moeda(total12 / 12), { itens: [['Últimos', '12 meses']] })}
       ${quadro('Total em 12 meses', f.moeda(total12), { itens: [['Do investido', v.custo > 0 ? f.pct(total12 / v.custo) : '—']] })}
       ${quadro('Total da carteira', f.moeda(soma(renda)), { itens: [['Desde', renda.length ? f.data(renda.map(p => p.dataPagamento).sort()[0]) : '—'], ...(amort.length ? [['Capital devolvido', f.moeda(soma(amort))]] : [])] })}
-      ${quadro('A receber', f.moeda(soma(anunciados)), { itens: anunciados.length ? [['Pagamentos', anunciados.length], ['Próximo', f.data(anunciados.map(p => p.dataPagamento).sort()[0])]] : [['Anunciados', 'nenhum']] })}</section>
+      ${quadro('A receber', f.moeda(soma(anunciados)), { itens: anunciados.length ? [['Pagamentos', anunciados.length], ['Próximo', f.data(anunciados.map(p => p.dataPagamento).sort()[0])]] : [['Anunciados', semFonte.length ? 'nenhum encontrado' : 'nenhum']] })}</section>
     <div class="duas dois-tercos"><section class="cartao"><header><h2>Evolução dos proventos</h2>${segmentos('modoProventos', modo, [['doze', '12 meses'], ['futuros', 'Próximos'], ['anos', 'Por ano']], 'Período do gráfico')}</header>
-      ${modo === 'futuros' && !anunciados.length ? html`<div class="vazio"><p>Nenhum provento anunciado foi registrado. Toque em “Buscar anunciados” para consultar a brapi, ou importe a planilha de proventos provisionados da Área do Investidor.</p></div>` : html`${grafico({ tipo: 'colunas', altura: matchMedia('(min-width: 960px)').matches ? 330 : 260, larguraRotulo: 48, rotulo: `Proventos ${modo === 'anos' ? 'por ano' : 'por mês'}, recebidos e a receber`, eixo: eixo.map(x => nome(x).replace('/20', '/')), eixoCompleto: eixo.map(nome), series: [{ nome: 'Recebidos', cor: 'var(--s1)', valores: recebido }, { nome: 'A receber', cor: 'var(--s1-claro)', valores: aReceber }], formato: x => f.moeda(x), formatoEixo: f.compacto, vazio: 'Nada neste período', escolhido: e ? eixo.indexOf(e) : null, aoEscolher: i => { escolhido = eixo[i] === escolhido ? null : eixo[i]; acoes.redesenhar(); } })}
+      ${modo === 'futuros' && !anunciados.length ? html`<div class="vazio"><p>Nenhum pagamento anunciado encontrado. Toque em “Buscar anunciados” para consultar de novo, ou importe a planilha de proventos provisionados da Área do Investidor.</p></div>` : html`${grafico({ tipo: 'colunas', altura: matchMedia('(min-width: 960px)').matches ? 330 : 260, larguraRotulo: 48, rotulo: `Proventos ${modo === 'anos' ? 'por ano' : 'por mês'}, recebidos e a receber`, eixo: eixo.map(x => nome(x).replace('/20', '/')), eixoCompleto: eixo.map(nome), series: [{ nome: 'Recebidos', cor: 'var(--s1)', valores: recebido }, { nome: 'A receber', cor: 'var(--s1-claro)', valores: aReceber }], formato: x => f.moeda(x), formatoEixo: f.compacto, vazio: 'Nada neste período', escolhido: e ? eixo.indexOf(e) : null, aoEscolher: i => { escolhido = eixo[i] === escolhido ? null : eixo[i]; acoes.redesenhar(); } })}
       ${e ? html`<div style="margin-top:14px"><h3>${nome(e)}: ${f.moeda(soma(doMes))}</h3>${doMes.length ? html`<table style="margin-top:6px"><tbody>${doMes.sort((a, b) => b.brl - a.brl).map(p => html`<tr><td><a class="papel" href="#/ativo/${p.a.id}">${p.a.ticker}</a><small>${TIPOS_PROVENTO[p.tipo]}${p.status === 'anunciado' ? ', a receber' : ''}</small></td><td class="nowrap">${f.data(p.dataPagamento)}</td><td class="d">${f.moeda(p.brl)}</td></tr>`)}</tbody></table>` : html`<p class="mini suave">Nada neste período.</p>`}</div>` : html`<p class="mini suave" style="margin-top:8px">Toque em uma barra para ver quem pagou.</p>`}`}</section>
       <section class="cartao"><header><h2>Quem pagou em 12 meses</h2></header>${fatias.length ? pizza(fatias, { centro: f.moeda(total12), sub: `${porAtivo.length} ${porAtivo.length === 1 ? 'ativo' : 'ativos'}`, rotulo: 'Proventos dos últimos 12 meses por ativo', formato: x => f.pct(x.valor / total12, { casas: 1 }) }) : html`<p class="suave">Nada recebido nos últimos 12 meses.</p>`}</section></div>
     ${linhas.length ? html`<section class="cartao"><header><h2>Histórico mensal</h2><p class="mini suave">recebidos, em reais</p></header>${tabelaAnual(linhas, x => f.numero(x, 2, 2), [['Média', l => l.media], ['Total', l => l.total]])}</section>` : ''}
-    ${anunciados.length ? tabela('A receber', anunciados.sort((x, y) => x.dataPagamento.localeCompare(y.dataPagamento)), v, 'Anunciados pelas empresas. Só entram nos totais depois de recebidos.') : ''}
+    ${anunciados.length || semFonte.length ? tabela('A receber', anunciados.sort((x, y) => x.dataPagamento.localeCompare(y.dataPagamento)), v, 'Anunciados pelas empresas. Só entram nos totais depois de recebidos.', semFonte.length ? `Ainda sem consulta: ${semFonte.sort().join(', ')}. Pode haver pagamentos anunciados destes ativos que não aparecem aqui.` : '') : ''}
     ${estimados.length ? tabela('Estimativas', estimados.sort((x, y) => x.dataPagamento.localeCompare(y.dataPagamento)), v, 'Valores que você projetou. Não são garantidos.') : ''}
     ${tabela(`Recebidos (${renda.length + amort.length})`, [...renda, ...amort].sort((x, y) => y.dataPagamento.localeCompare(x.dataPagamento)), v)}</div>`;
 }
-const tabela = (tit, l, v, obs) => html`<section class="cartao"><header><h2>${tit}</h2>${obs ? html`<p class="mini suave">${obs}</p>` : ''}</header><div class="rolagem"><table class="fichas"><thead><tr><th scope="col">Ativo</th><th scope="col">Pagamento</th><th scope="col">Data-com</th><th scope="col" class="d">Bruto</th><th scope="col" class="d">Imposto</th><th scope="col" class="d">Líquido</th><th scope="col"><span class="so-leitor">Ações</span></th></tr></thead><tbody>${l.slice(0, limite).map(p => html`<tr><td class="largo sem-r"><a class="papel" href="#/ativo/${p.a.id}">${p.a.ticker}</a> ${p.status === 'estimado' ? html`<span class="selo atencao">estimativa</span>` : ''}<small>${TIPOS_PROVENTO[p.tipo]}${p.fonte ? ` · ${p.fonte}` : p.origem?.arquivo ? ` · ${p.origem.arquivo}` : ''}</small></td><td data-r="Pagamento" class="nowrap">${f.data(p.dataPagamento)}${p.status === 'anunciado' && p.dataPagamento <= v.dia ? html`<small>já passou</small>` : ''}</td><td data-r="Data-com" class="nowrap">${f.data(p.dataCom)}</td><td class="d" data-r="Bruto">${f.moeda(p.valorBruto, p.a.moeda)}</td><td class="d" data-r="Imposto">${f.moeda(p.imposto || 0, p.a.moeda)}</td><td class="d" data-r="Líquido">${f.moeda(liquidoDoProvento(p), p.a.moeda)}${p.a.moeda !== 'BRL' ? html`<small>${f.moeda(p.brl)}</small>` : ''}</td><td class="d todo">${p.status === 'anunciado' && p.dataPagamento <= v.dia ? html`<button class="botao pequeno" data-acao="confirmarProvento" data-id="${p.id}">Confirmar recebimento</button> ` : ''}<button class="link mini" data-acao="provento" data-id="${p.id}">Editar</button></td></tr>`)}</tbody></table></div>${l.length > limite ? html`<button class="botao" data-acao="maisProventos">Mostrar mais</button>` : ''}</section>`;
+const tabela = (tit, l, v, obs, pe) => html`<section class="cartao"><header><h2>${tit}</h2>${obs ? html`<p class="mini suave">${obs}</p>` : ''}</header>${l.length ? html`<div class="rolagem"><table class="fichas"><thead><tr><th scope="col">Ativo</th><th scope="col">Pagamento</th><th scope="col">Data-com</th><th scope="col" class="d">Bruto</th><th scope="col" class="d">Imposto</th><th scope="col" class="d">Líquido</th><th scope="col"><span class="so-leitor">Ações</span></th></tr></thead><tbody>${l.slice(0, limite).map(p => html`<tr><td class="largo sem-r"><a class="papel" href="#/ativo/${p.a.id}">${p.a.ticker}</a> ${p.status === 'estimado' ? html`<span class="selo atencao">estimativa</span>` : ''}<small>${TIPOS_PROVENTO[p.tipo]}${p.fonte ? ` · ${p.fonte}` : p.origem?.arquivo ? ` · ${p.origem.arquivo}` : ''}</small></td><td data-r="Pagamento" class="nowrap">${f.data(p.dataPagamento)}${p.status === 'anunciado' && p.dataPagamento <= v.dia ? html`<small>já passou</small>` : ''}</td><td data-r="Data-com" class="nowrap">${f.data(p.dataCom)}</td><td class="d" data-r="Bruto">${f.moeda(p.valorBruto, p.a.moeda)}</td><td class="d" data-r="Imposto">${f.moeda(p.imposto || 0, p.a.moeda)}</td><td class="d" data-r="Líquido">${f.moeda(liquidoDoProvento(p), p.a.moeda)}${p.a.moeda !== 'BRL' ? html`<small>${f.moeda(p.brl)}</small>` : ''}</td><td class="d todo">${p.status === 'anunciado' && p.dataPagamento <= v.dia ? html`<button class="botao pequeno" data-acao="confirmarProvento" data-id="${p.id}">Confirmar recebimento</button> ` : ''}${p.id ? html`<button class="link mini" data-acao="provento" data-id="${p.id}">Editar</button>` : ''}</td></tr>`)}</tbody></table></div>` : ''}${pe ? html`<p class="mini suave" style="margin-top:10px">${pe}</p>` : ''}${l.length > limite ? html`<button class="botao" data-acao="maisProventos">Mostrar mais</button>` : ''}</section>`;

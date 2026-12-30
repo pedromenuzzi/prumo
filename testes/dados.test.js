@@ -6,7 +6,7 @@ import { sincronizar, impressao } from '../js/sincronia.js';
 import { lerCotahist } from '../js/fontes/cotahist.js';
 import { doCatalogo } from '../js/fontes/brapi.js';
 import { pregao } from '../js/datas.js';
-import { aliquotaJcp, jaRegistrado } from '../js/atualizar.js';
+import { aliquotaJcp, jaRegistrado, aReceber } from '../js/atualizar.js';
 
 const vazio = () => Object.fromEntries(['ativo', 'operacao', 'evento', 'provento', 'caixa', 'preferencia'].map(t => [t, []]));
 const pacote = (operacoes = [], excluidos = {}, series = {}) => ({ formato: 'prumo-backup', versao: 1, registros: { ...vazio(), operacao: operacoes }, excluidos, series });
@@ -91,4 +91,12 @@ test('provento anunciado que já caiu na conta não volta como novidade', () => 
   assert.equal(jaRegistrado(d('dividendo', '2027-03-22', 51.75), 'B3:AAAA3', l, dia), true);
   assert.equal(jaRegistrado(d('dividendo', '2027-03-22', 33.14), 'B3:AAAA3', l, dia), false); // outro pagamento no mesmo dia
   assert.equal(jaRegistrado(d('jcp', '2026-11-23', 96.4), 'B3:BBBB4', l, dia), false);
+});
+
+test('a receber: anunciado futuro entra sem virar lançamento; pago, sem data ou já registrado não entra', () => {
+  const p = (dataPagamento, valorBruto, x = {}) => ({ destino: 'provento', erros: [], dados: { ticker: 'AAAA3', tipo: 'dividendo', dataPagamento, valorBruto, imposto: 0, conta: '', ...x } });
+  const l = [p('2027-02-22', 50), p('2027-03-22', 30), p('2026-12-01', 20), p(null, 10), { destino: 'evento', dados: { ticker: 'AAAA3', data: '2027-01-05' } }];
+  const r = aReceber(l, [{ ativoId: 'B3:AAAA3', tipo: 'dividendo', status: 'anunciado', dataPagamento: '2027-03-22', valorBruto: 30 }], '2026-12-30');
+  assert.deepEqual(r.map(x => [x.id, x.ativoId, x.status, x.dataPagamento, x.valorBruto]), [[null, 'B3:AAAA3', 'anunciado', '2027-02-22', 50]]);
+  assert.deepEqual(aReceber(undefined, [], '2026-12-30'), []);
 });

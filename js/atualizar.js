@@ -166,6 +166,10 @@ export function jaRegistrado(d, ativoId, proventos, dia = hoje()) {
   return proventos.some(r => r.ativoId === ativoId && r.tipo === d.tipo && d.dataPagamento && Math.abs(diasEntre(r.dataPagamento, d.dataPagamento)) <= 6 && ((r.status === 'recebido' && d.dataPagamento <= dia) || Math.abs(r.valorBruto - d.valorBruto) <= 0.02 + d.valorBruto * 0.03));
 }
 
+/** Pagamentos anunciados pelas empresas que ainda não estão na carteira. São previsão: aparecem em “A receber”, mas não viram lançamento. */
+export const aReceber = (propostas, proventos, dia = hoje()) => (propostas ?? []).filter(p => p.destino === 'provento' && p.dados.dataPagamento && p.dados.dataPagamento >= dia && !jaRegistrado(p.dados, `B3:${p.dados.ticker}`, proventos, dia))
+  .map(p => ({ ...p.dados, id: null, ativoId: `B3:${p.dados.ticker}`, status: 'anunciado', fonte: 'brapi.dev' }));
+
 /** Proventos e eventos publicados pela brapi, como propostas a conferir. Nada é gravado aqui. */
 export async function buscarProventos(progresso = () => {}) {
   const { brapi: token } = chaves(), propostas = [], falhas = [];
@@ -178,7 +182,7 @@ export async function buscarProventos(progresso = () => {}) {
   let n = 0;
   for (const [i, e] of alvos.entries()) {
     const a = e.ativo; progresso(i, alvos.length, a.ticker);
-    if (!token && !brapi.LIVRES.includes(a.ticker)) { falhas.push({ id: a.id, texto: `${a.ticker}: precisa de token da brapi com plano que inclua proventos.` }); continue; }
+    if (!token && !brapi.LIVRES.includes(a.ticker)) { falhas.push({ id: a.id, semFonte: true, texto: `${a.ticker}: precisa de token da brapi com plano que inclua proventos.` }); continue; }
     let r; try { r = await brapi.proventos(a.ticker, token, a.classe, primeiraData(a.id) ?? hoje()); } catch (x) { falhas.push({ id: a.id, texto: `${a.ticker}: ${x.message}` }); if ([401, 429, 'rede'].includes(x.codigo)) break; continue; }
     for (const p of r.dinheiro) {
       const q = p.dataCom ? situacaoEm(e, p.dataCom).q : 0;

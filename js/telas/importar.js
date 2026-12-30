@@ -8,7 +8,7 @@ import { identificar, propor, proporPluggy, CAMPOS, codigoNoMercado, TIPOS_RENDA
 import { conferir, idDoAtivo } from '../importar/conferir.js';
 import { MERCADOS } from '../motor/alocacao.js';
 import { noCatalogo, novoAtivo, TIPOS_EVENTO, TIPOS_PROVENTO } from '../formularios.js';
-import { atualizar } from '../atualizar.js';
+import { atualizar, aReceber } from '../atualizar.js';
 
 export const titulo = () => (s?.propostas ? 'Conferir importação' : 'Importar');
 export const voltar = '#/operacoes';
@@ -18,7 +18,7 @@ let s = null, fila = [], mostrar = 'todas', limite = 60;
 export function abrirConferencia(propostas, { nome, arquivo, falhas = [], banco = false }) {
   s = { nome, arquivo, propostas, falhas, banco }; limite = 60; rever(); mostrar = banco ? 'todas' : primeiroGrupo(); location.hash = '#/importar'; acoes.redesenhar();
 }
-const contexto = () => ({ ativos: mapa('ativo'), operacoes: lista('operacao'), eventos: lista('evento'), proventos: lista('provento'), conhecido: noCatalogo, cobertoAte: cobertura([...lista('operacao'), ...lista('provento')]), cambioEm: (m, d) => visao({}).precos.cambio(m, d) });
+const contexto = () => ({ ativos: mapa('ativo'), operacoes: lista('operacao'), eventos: lista('evento'), proventos: lista('provento'), previstos: aReceber(estado.meta.anunciados?.propostas, lista('provento'), ''), conhecido: noCatalogo, cobertoAte: cobertura([...lista('operacao'), ...lista('provento')]), cambioEm: (m, d) => visao({}).precos.cambio(m, d) });
 function rever() { conferir(s.propostas, contexto()); }
 const porIsin = isin => (isin && estado.meta.catalogo?.itens.find(x => x.isin === isin)?.ticker) || null;
 

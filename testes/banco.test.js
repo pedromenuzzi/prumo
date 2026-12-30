@@ -127,3 +127,8 @@ test('busca diária logo depois da atualização da Pluggy; autorização sem pr
   assert.match(plist('/n', '/s', '/l', [12, 30]), /<integer>12<\/integer><key>Minute<\/key><integer>30</);
   assert.doesNotMatch(resumo({ arquivo: { conexoes: [{ nome: 'MeuPluggy', atualizadoEm: '2026-05-04', autorizadoAte: '9999-12-31T00:00:00Z' }], posicoes: [], transacoes: [] }, semDetalhe: [], fora: {} }), /9999|autorização/);
 });
+test('Inter: a previsão que ficou só na tela também completa tipo e imposto, sem substituir nada', () => {
+  const previstos = [{ id: null, ativoId: A, tipo: 'jcp', status: 'anunciado', dataPagamento: '2026-08-04', valorBruto: 20, imposto: 3.5 }], pac = { transacoes: [real('1', 'INTEREST', '2026-08-04', { valor: 16.5, valorLiquido: 16.5 }), real('2', 'INTEREST', '2026-09-04', { valor: 16.5, valorLiquido: 16.5 })] };
+  const { novas } = novidades(pac, { ...ctx([compra(A, '2026-01-04', 100, 10, inter)]), previstos }, () => null);
+  assert.deepEqual(novas.map(p => [p.dados.tipo, p.dados.valorBruto, p.dados.imposto, Boolean(p.substitui), p.incluir]), [['jcp', 20, 3.5, false, true], ['outro', 16.5, 0, false, true]]);
+});
