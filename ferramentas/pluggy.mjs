@@ -66,7 +66,7 @@ export async function coletar(pedir, itens) {
   for (const id of itens) {
     const item = await pedir(`/items/${encodeURIComponent(id)}`), problema = problemaDaConexao(item);
     if (problema) throw new Error(problema);
-    conexoes.push({ nome: item.connector?.name ?? null, situacao: item.status ?? null, atualizadoEm: item.lastUpdatedAt ?? item.updatedAt ?? null, autorizadoAte: item.consentExpiresAt ?? null });
+    conexoes.push({ nome: item.connector?.name ?? null, situacao: item.status ?? null, atualizadoEm: item.lastUpdatedAt ?? item.updatedAt ?? null, autorizadoAte: item.consentExpiresAt ?? null, proximaEm: item.nextAutoSyncAt ?? null });
     for (const inv of await paginas(`/investments?itemId=${encodeURIComponent(id)}&pageSize=500`)) {
       if (!ACOMPANHA(inv)) { const t = inv.subtype ?? inv.type; fora[t] = (fora[t] ?? 0) + 1; continue; }
       const comum = { tipo: inv.type, subtipo: inv.subtype ?? null, codigo: inv.code ?? null, isin: inv.isin ?? null, nome: inv.name ?? null, vencimento: dia(inv.dueDate), indexador: inv.rateType ?? null, instituicao: instituicao(inv, item) };
@@ -110,7 +110,7 @@ export function resumo({ arquivo: a, semDetalhe, fora }) {
   const por = {}; for (const p of a.posicoes) { const n = NOME_TIPO[p.subtipo] ?? NOME_TIPO[p.tipo] ?? p.subtipo ?? p.tipo; por[n] = (por[n] ?? 0) + 1; }
   const datas = a.transacoes.map(t => t.data).filter(Boolean).sort(), conta = o => Object.entries(o).map(([k, v]) => `${v} ${k}`).join(', ');
   return [
-    ...a.conexoes.map(c => `${c.nome ?? 'Banco'}: dados de ${br(c.atualizadoEm)}${c.autorizadoAte ? `, autorização até ${br(c.autorizadoAte)}` : ''}${c.situacao === 'OUTDATED' ? ' (a última atualização falhou; estes são os dados anteriores)' : ''}`),
+    ...a.conexoes.map(c => `${/pluggy/i.test(c.nome ?? '') ? 'Pluggy Passport' : c.nome ?? 'Banco'}: dados de ${br(c.atualizadoEm)}${c.autorizadoAte && c.autorizadoAte < '2100' ? `, autorização até ${br(c.autorizadoAte)}` : ''}${c.situacao === 'OUTDATED' ? ' (a última atualização falhou; estes são os dados anteriores)' : ''}`),
     `${a.posicoes.length} posições${a.posicoes.length ? `: ${conta(por)}` : ''}`,
     `${a.transacoes.length} movimentos${datas.length ? `, de ${br(datas[0])} a ${br(datas.at(-1))}` : ''}`,
     ...(semDetalhe.length ? [`Sem histórico de movimentos no banco: ${semDetalhe.join(', ')}`] : []),
@@ -144,26 +144,32 @@ async function automatico() {
   await testar(cfg); console.log('\nBuscando pela primeira vez…');
   const r = await buscarTudo(); await enviarDoBanco(cfg, r.arquivo);
   for (const [k, v] of Object.entries(cfg)) chaveiro.guardar(k, v);
-  agendar(); console.log(`\n${resumo(r)}\n\nLigado. O Mac busca todo dia às 9h40, ou assim que acordar. No Prumo, o que for novo aparece no Painel para você conferir.`);
+  const quando = horario(r.arquivo.conexoes); agendar(quando);
+  console.log(`\n${resumo(r)}\n\nLigado. O Mac busca todo dia às ${quando.map(n => String(n).padStart(2, '0')).join('h')}, ou assim que acordar. No Prumo, o que for novo aparece no Painel para você conferir.`);
 }
-export const plist = (node, script, registro) => {
+/** Meia hora depois da atualização diária da Pluggy, no horário do Mac. Sem essa informação, 13h10. */
+export function horario(conexoes) {
+  const d = conexoes.map(c => c.proximaEm).filter(Boolean).sort().at(-1), x = d ? new Date(new Date(d).getTime() + 30 * 60000) : null;
+  return x && !Number.isNaN(+x) ? [x.getHours(), x.getMinutes()] : [13, 10];
+}
+export const plist = (node, script, registro, [hora, minuto] = [13, 10]) => {
   const x = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>Label</key><string>${TAREFA}</string>
 <key>ProgramArguments</key><array><string>${x(node)}</string><string>${x(script)}</string><string>rodar</string></array>
-<key>StartCalendarInterval</key><dict><key>Hour</key><integer>9</integer><key>Minute</key><integer>40</integer></dict>
+<key>StartCalendarInterval</key><dict><key>Hour</key><integer>${hora}</integer><key>Minute</key><integer>${minuto}</integer></dict>
 <key>StandardOutPath</key><string>${x(registro)}</string>
 <key>StandardErrorPath</key><string>${x(registro)}</string>
 </dict></plist>
 `;
 };
 const alvo = `gui/${process.getuid?.()}`;
-function agendar() {
+function agendar(quando) {
   desagendar(); mkdirSync(join(homedir(), 'Library/LaunchAgents'), { recursive: true });
   const node = ['/opt/homebrew/bin/node', '/usr/local/bin/node'].find(existsSync) ?? process.execPath; // endereço que sobrevive à atualização do Node
-  writeFileSync(PLIST, plist(node, import.meta.filename, REGISTRO));
+  writeFileSync(PLIST, plist(node, import.meta.filename, REGISTRO, quando));
   const r = spawnSync('launchctl', ['bootstrap', alvo, PLIST], { encoding: 'utf8' }); if (r.status !== 0) throw new Error(`O macOS não aceitou a tarefa diária: ${r.stderr.trim()}`);
 }
 function desagendar() { spawnSync('launchctl', ['bootout', `${alvo}/${TAREFA}`], { stdio: 'ignore' }); rmSync(PLIST, { force: true }); }

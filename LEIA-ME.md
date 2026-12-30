@@ -90,7 +90,7 @@ Verificado em 30/12/2026:
 
 - **B3:** a API da Área do Investidor é contratada por empresas. A partir de janeiro de 2027, há um piso de R$ 500 por mês.
 - **Banco Inter, direto:** o portal de desenvolvedores é para empresas e não lista investimentos.
-- **Banco Inter, pelo Open Finance:** o caminho autorizado é o [Pluggy Passport](https://passport.pluggy.ai), gratuito para ler os próprios dados. Cobre ações, FIIs, ETFs, BDRs e Tesouro. **Ainda não foi testado com uma conta real.**
+- **Banco Inter, pelo Open Finance:** o caminho autorizado é o [Pluggy Passport](https://passport.pluggy.ai), gratuito para ler os próprios dados. Cobre ações, FIIs, ETFs, BDRs e Tesouro. Conferido com uma conta real em 30/12/2026: bateu com o extrato da B3. O Inter manda só os últimos 12 meses.
 
 Antes de ligar, saiba quem vê o quê:
 
@@ -124,7 +124,7 @@ Ligue antes a sincronização em **Ajustes › Notebook e iPhone** e use os mesm
 node ferramentas/pluggy.mjs automatico
 ```
 
-O Mac passa a buscar todo dia às 9h40, ou quando acordar, e entrega os dados cifrados no seu repositório privado. O que for novo aparece no Painel, para você conferir. Nada entra na carteira sozinho.
+O Mac passa a buscar todo dia, meia hora depois de a Pluggy atualizar os dados, ou quando acordar, e entrega os dados cifrados no seu repositório privado. O que for novo aparece no Painel, para você conferir. Nada entra na carteira sozinho.
 
 - `node ferramentas/pluggy.mjs desligar` para a busca diária.
 - `node ferramentas/pluggy.mjs esquecer` também apaga as chaves deste Mac.

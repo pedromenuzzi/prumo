@@ -265,29 +265,30 @@ export function ativoDoBanco(x, porIsin) {
 }
 export const contaDoBanco = nome => nomeDaCorretora(nome).replace(/^banco (?!d[aeo] )/i, '') || 'Open Finance';
 
-/** Dados trazidos por ferramentas/pluggy.mjs (Open Finance). `banco: true` liga a comparação por dia com o que já está na carteira. */
-export function proporPluggy(json, porIsin) {
+/** Dados trazidos por ferramentas/pluggy.mjs (Open Finance). `banco: true` liga a comparação por dia com o que já está na carteira. `conta` vale quando o banco não diz o próprio nome. */
+export function proporPluggy(json, porIsin, conta = null) {
   return json.transacoes.map((t, i) => {
     const p = { n: i + 1, banco: true, destino: null, dados: {}, erros: [], avisos: [], original: `${t.tipo} · ${t.codigo ?? t.nome} · ${t.data} · ${t.quantidade ?? ''} × ${t.valorUnitario ?? ''}` };
     const ativo = ativoDoBanco({ ...t, classe: t.classe ?? 'EQUITY' }, porIsin), data = lerData(t.data);
     if (!ativo) p.erros.push(`Não foi possível saber o código de “${t.nome}”. Corrija antes de gravar.`);
-    Object.assign(p.dados, { ticker: ativo?.ticker ?? '', mercado: ativo?.mercado ?? (t.classe === 'FIXED_INCOME' ? 'TD' : 'B3'), conta: contaDoBanco(t.instituicao), externoId: t.id });
+    Object.assign(p.dados, { ticker: ativo?.ticker ?? '', mercado: ativo?.mercado ?? (t.classe === 'FIXED_INCOME' ? 'TD' : 'B3'), conta: contaDoBanco(t.instituicao ?? conta), externoId: t.id });
     if (!data) p.erros.push('Data inválida.');
-    if (t.tipo === 'BUY' || t.tipo === 'SELL') {
+    // O Inter manda rendimentos (a correção paga junto com o JCP, por exemplo) como venda sem quantidade.
+    const d = semAcento(t.descricao).toLowerCase(), renda = t.tipo === 'INTEREST' || (!t.quantidade && t.valor > 0 && /rendimento|juros|jcp|dividendo/.test(d));
+    if (renda || t.tipo === 'AMORTIZATION') {
+      p.destino = 'provento';
+      const tipo = t.tipo === 'AMORTIZATION' ? 'amortizacao' : p.dados.mercado === 'TD' ? 'juros' : /juros|jcp/.test(d) ? 'jcp' : /dividendo/.test(d) ? 'dividendo' : t.subtipo === 'REAL_ESTATE_FUND' || /rendimento/.test(d) ? 'rendimento' : 'outro';
+      if (tipo === 'outro') p.avisos.push('O banco não diz se foi dividendo ou JCP. O valor é o que caiu na conta, já líquido.');
+      if (!(t.valor > 0)) p.erros.push('O banco não informou o valor.');
+      const liquido = t.valorLiquido > 0 && t.valorLiquido !== t.valor ? t.valorLiquido : t.valor - (t.impostoDeRenda || 0);
+      Object.assign(p.dados, { tipo, dataPagamento: data, quantidade: t.quantidade ?? null, valorUnitario: t.valorUnitario ?? null, valorBruto: Math.max(t.valor, liquido), imposto: arred(Math.max(t.valor - liquido, 0)), status: 'recebido' });
+    } else if (t.tipo === 'BUY' || t.tipo === 'SELL') {
       p.destino = 'operacao';
       const q = t.quantidade, porValor = t.valor > 0 && q > 0 ? t.valor / q : null; let preco = t.valorUnitario;
       if (porValor && !(Math.abs(preco / porValor - 1) <= 0.01)) { if (preco > 0) p.avisos.push('O preço informado não fecha com o valor total. Usei o total dividido pela quantidade: confira.'); preco = porValor; }
       if (!(q > 0) || !(preco > 0)) p.erros.push('O banco não informou quantidade ou preço.');
       if (t.impostoDeRenda > 0 && p.dados.mercado === 'TD') p.avisos.push(`O banco informa R$ ${t.impostoDeRenda.toFixed(2).replace('.', ',')} de imposto de renda, que não entra no cálculo.`);
       Object.assign(p.dados, { tipo: t.tipo === 'BUY' ? 'compra' : 'venda', data, quantidade: q, preco, taxas: arred(t.taxas || 0) });
-    } else if (t.tipo === 'INTEREST' || t.tipo === 'AMORTIZATION') {
-      p.destino = 'provento';
-      const d = semAcento(t.descricao).toLowerCase();
-      const tipo = t.tipo === 'AMORTIZATION' ? 'amortizacao' : p.dados.mercado === 'TD' ? 'juros' : /juros|jcp/.test(d) ? 'jcp' : /dividendo/.test(d) ? 'dividendo' : t.subtipo === 'REAL_ESTATE_FUND' || /rendimento/.test(d) ? 'rendimento' : 'outro';
-      if (tipo === 'outro') p.avisos.push('O banco não disse qual é o tipo do provento. Ajuste se souber.');
-      if (!(t.valor > 0)) p.erros.push('O banco não informou o valor.');
-      const liquido = t.valorLiquido > 0 && t.valorLiquido !== t.valor ? t.valorLiquido : t.valor - (t.impostoDeRenda || 0);
-      Object.assign(p.dados, { tipo, dataPagamento: data, quantidade: t.quantidade ?? null, valorUnitario: t.valorUnitario ?? null, valorBruto: Math.max(t.valor, liquido), imposto: arred(Math.max(t.valor - liquido, 0)), status: 'recebido' });
     } else ignorar(p, t.tipo === 'TRANSFER' ? 'Transferência de custódia: se as ações vieram de outra corretora que já está na carteira, nada muda.' : `Movimento “${t.tipo}” não altera quantidade nem proventos aqui.`);
     if (p.destino === 'ignorar') p.erros = [];
     return p;

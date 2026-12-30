@@ -200,7 +200,13 @@ function parecida(p, { operacoes, proventos, aoAchar = () => {} }) {
     const liquido = x => x.valorBruto - (x.imposto || 0), v = liquido(d);
     const o = proventos.find(x => x.ativoId === p.ativoId && (x.tipo === d.tipo || x.tipo === 'outro' || d.tipo === 'outro') && x.dataPagamento && Math.abs(diasEntre(x.dataPagamento, d.dataPagamento)) <= 5 && Math.abs(liquido(x) - v) <= Math.max(0.05, v * 0.01));
     if (o) aoAchar(o);
-    if (o?.status === 'anunciado' && d.status === 'recebido') { p.substitui = o.id; p.checagens.push(`Confirma o provento anunciado para ${dataBR(o.dataPagamento)}, que será substituído por este.`); return null; }
+    if (o?.status === 'anunciado' && d.status === 'recebido') {
+      p.substitui = o.id;
+      // O banco só traz o líquido e nem sempre o tipo; o anúncio da empresa completa.
+      if (p.banco && d.tipo === 'outro') { d.tipo = o.tipo; p.avisos = []; }
+      if (p.banco && !d.imposto && o.imposto) { d.imposto = o.imposto; d.valorBruto = Math.round((v + o.imposto) * 100) / 100; }
+      p.checagens.push(`Confirma o provento anunciado para ${dataBR(o.dataPagamento)}, que será substituído por este.`); return null;
+    }
     if (o) return `Parecido com o provento ${o.status} de ${dataBR(o.dataPagamento)}.`;
   }
   return null;

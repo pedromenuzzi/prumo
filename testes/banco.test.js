@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { coletar, entrar, problemaDaConexao, resumo, rodar, plist } from '../ferramentas/pluggy.mjs';
+import { coletar, entrar, problemaDaConexao, resumo, rodar, plist, horario } from '../ferramentas/pluggy.mjs';
 import { proporPluggy, tituloDoBanco, contaDoBanco } from '../js/importar/reconhecer.js';
 import { conferir } from '../js/importar/conferir.js';
-import { cobertura, novidades, compararPosicoes } from '../js/importar/banco.js';
+import { cobertura, novidades, compararPosicoes, contaProvavel } from '../js/importar/banco.js';
 import { receberDoBanco, enviarDoBanco } from '../js/sincronia.js';
 import { ATIVOS, compra, provento, perto } from './apoio.js';
 
@@ -101,4 +101,29 @@ test('entrega cifrada: o app só baixa quando muda', async () => {
   const cfg = { repo: 'u/dados', token: 't', senha: 'frase longa e única', buscar: async (url, o = {}) => { if (url.endsWith('/u/dados')) return r(200, { private: true }); assert.match(url, /banco\.prumo\.json$/); if (o.method !== 'PUT') return arq ? r(200, arq) : r(404); const b = JSON.parse(o.body); if ((arq?.sha ?? undefined) !== b.sha) return r(409); arq = { sha: `s${++n}`, content: b.content }; return r(200, {}); } };
   assert.equal(await receberDoBanco(cfg), null); await enviarDoBanco(cfg, { transacoes: [{ codigo: 'AAAA3' }] }); await enviarDoBanco(cfg, { transacoes: [{ codigo: 'BBBB4' }] });
   assert.ok(!Buffer.from(arq.content, 'base64').toString().includes('BBBB4')); const b = await receberDoBanco(cfg, 's1'); assert.deepEqual(b, { sha: 's2', pacote: { transacoes: [{ codigo: 'BBBB4' }] } }); assert.equal(await receberDoBanco(cfg, 's2'), null);
+});
+
+// ——— Formato visto em uma conta real do Inter, refeito com ativos e valores fictícios ———
+const real = (id, tipo, data, x) => ({ id, tipo, classe: 'EQUITY', subtipo: 'STOCK', codigo: 'AAAA3', isin: 'BRX', nome: 'AAAA3', instituicao: null, data, quantidade: null, valorUnitario: null, valor: null, valorLiquido: null, impostoDeRenda: null, taxas: 0, descricao: '', ...x });
+test('Inter: rendimento marcado como venda sem quantidade é provento', () => {
+  const [r, i, v] = proporPluggy({ transacoes: [real('1', 'SELL', '2026-05-20', { valor: 1.5, valorLiquido: 1.5, descricao: 'Rendimento' }), real('2', 'INTEREST', '2026-05-20', { valor: 20, valorLiquido: 20 }), real('3', 'SELL', '2026-05-21', { quantidade: 5, valorUnitario: 10, valor: 50 })] }, () => null, 'Inter');
+  assert.deepEqual([r.destino, r.dados.tipo, r.dados.valorBruto, r.dados.imposto, r.dados.conta, r.erros], ['provento', 'rendimento', 1.5, 0, 'Inter', []]);
+  assert.deepEqual([i.dados.tipo, i.dados.valorBruto], ['outro', 20]); assert.match(i.avisos.join(), /dividendo ou JCP/); assert.deepEqual([v.destino, v.dados.tipo], ['operacao', 'venda']);
+  assert.match(proporPluggy({ transacoes: [real('4', 'SELL', '2026-05-21', { valor: 50 })] }, () => null)[0].erros.join(), /quantidade ou preço/); // sem descrição, não adivinha
+});
+test('Inter: o nome da corretora sai dos negócios iguais aos da carteira', () => {
+  const pac = { posicoes: [{ tipo: 'EQUITY', codigo: 'AAAA3', quantidade: 10 }], transacoes: [real('1', 'BUY', '2026-05-04', { quantidade: 10, valorUnitario: 10, valor: 100 }), real('2', 'BUY', '2026-05-12', { quantidade: 3, valorUnitario: 10, valor: 30 })] };
+  const ops = [compra(A, '2026-05-04', 10, 10, inter), compra(A, '2024-01-04', 90, 10, { conta: 'Outra' }), compra(A, '2024-02-04', 90, 10, { conta: 'Outra' })];
+  assert.equal(contaProvavel(pac, ops, () => null), 'Inter'); assert.equal(contaProvavel(pac, [], () => null), null);
+  const { novas } = novidades(pac, ctx(ops), () => null); assert.deepEqual(novas.map(p => [p.dados.externoId, p.dados.conta]), [['2', 'Inter']]);
+  assert.equal(compararPosicoes(pac, new Map([[A, { q: 190 }]]), (_, c) => (c === 'Inter' ? 10 : 0), () => null, 'Inter').iguais, 1);
+});
+test('Inter: o anúncio completa o tipo e o imposto do que o banco trouxe líquido', () => {
+  const { novas: [p] } = novidades({ transacoes: [real('1', 'INTEREST', '2026-08-04', { valor: 16.5, valorLiquido: 16.5 })] }, ctx([compra(A, '2026-01-04', 100, 10, inter)], { proventos: [provento('jcp', A, '2026-08-04', 20, { id: 'anun', imposto: 3.5, status: 'anunciado' })] }), () => null);
+  assert.deepEqual([p.substitui, p.dados.tipo, p.dados.valorBruto, p.dados.imposto, p.incluir], ['anun', 'jcp', 20, 3.5, true]);
+});
+test('busca diária logo depois da atualização da Pluggy; autorização sem prazo não vira data', () => {
+  const d = new Date(2026, 4, 5, 23, 45); assert.deepEqual(horario([{ proximaEm: d.toISOString() }]), [0, 15]); assert.deepEqual(horario([{ proximaEm: null }]), [13, 10]);
+  assert.match(plist('/n', '/s', '/l', [12, 30]), /<integer>12<\/integer><key>Minute<\/key><integer>30</);
+  assert.doesNotMatch(resumo({ arquivo: { conexoes: [{ nome: 'MeuPluggy', atualizadoEm: '2026-05-04', autorizadoAte: '9999-12-31T00:00:00Z' }], posicoes: [], transacoes: [] }, semDetalhe: [], fora: {} }), /9999|autorização/);
 });
