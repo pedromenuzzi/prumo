@@ -10,3 +10,4 @@ node_modules/
 *.json
 !package.json
 !dados/tesouro/*.json
+!dados/proventos/anunciados.json
