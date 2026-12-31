@@ -100,3 +100,25 @@ test('a receber: anunciado futuro entra sem virar lançamento; pago, sem data ou
   assert.deepEqual(r.map(x => [x.id, x.ativoId, x.status, x.dataPagamento, x.valorBruto]), [[null, 'B3:AAAA3', 'anunciado', '2027-02-22', 50]]);
   assert.deepEqual(aReceber(undefined, [], '2026-12-30'), []);
 });
+
+test('Twelve Data: respeita 8 consultas por minuto e sabe onde falta histórico', async () => {
+  const td = await import('../js/fontes/twelvedata.js'), real = globalThis.fetch, pedidos = [];
+  globalThis.fetch = async (u, o) => { pedidos.push([String(u), o.headers?.Authorization]); return new Response(JSON.stringify(pedidos.length === 4 ? { status: 'error', code: 429 } : { values: [{ datetime: '2026-05-04', close: '10.5' }, { datetime: '2026-05-05', close: '11' }] })); };
+  try {
+    assert.equal(td.vagas(), 8);
+    assert.deepEqual(await td.historico({ ticker: 'USUS', mic: 'ARCX' }, 'k', '2026-05-01', '2026-05-05'), { '2026-05-04': [10.5, 'td', 1, '2026-05-05'] }); // o dia de hoje ainda pode mudar
+    assert.match(pedidos[0][0], /symbol=USUS&mic_code=ARCX/); assert.ok(!pedidos[0][0].includes('apikey')); assert.equal(pedidos[0][1], 'apikey k');
+    await td.buscarAtivos('USUS').catch(() => {}); assert.equal(td.vagas(), 7); // busca por nome não gasta a chave
+    await td.historico({ ticker: 'USUS' }, 'k', '2026-05-01', '2026-05-05'); assert.equal(td.vagas(), 6);
+    await assert.rejects(td.historico({ ticker: 'USUS' }, 'k', '2026-05-01', '2026-05-05'), /Limite de consultas/); assert.equal(td.vagas(), 0); // recusou: espera o minuto virar
+    assert.equal(td.vagas(Date.now() + 62000), 8);
+    globalThis.fetch = async u => { pedidos.push([String(u)]); return new Response(JSON.stringify({ meta: { currency: 'EUR' }, values: [{ datetime: '2026-05-04', close: '9' }] })); };
+    await assert.rejects(td.historico({ ticker: 'USUS', mercado: 'EUA', moeda: 'USD' }, 'k', '2026-05-01', '2026-05-05'), /veio em EUR/); assert.match(pedidos.at(-1)[0], /symbol=USUS&country=United%20States/);
+  } finally { globalThis.fetch = real; }
+  const s = (...d) => Object.fromEntries(d.map(x => [x, [1, 'td', 1]]));
+  assert.equal(td.faltaDesde(undefined, '2026-05-04', '2026-05-20'), '2026-05-04');
+  assert.equal(td.faltaDesde(s('2026-05-01', '2026-05-05', '2026-05-08', '2026-05-12', '2026-05-15', '2026-05-19'), '2026-05-04', '2026-05-20'), null);
+  assert.equal(td.faltaDesde(s('2026-05-04', '2026-05-05', '2026-05-19'), '2026-05-04', '2026-05-20'), '2026-05-05'); // buraco de dias sem abrir o app
+  assert.equal(td.faltaDesde(s('2026-05-04', '2026-05-08'), '2026-05-04', '2026-05-20'), '2026-05-08');
+  assert.equal(td.faltaDesde({ '2026-05-04': [1, 'extrato', 0] }, '2026-05-04', '2026-05-20'), '2026-05-04'); // preço de fim de mês não basta
+});

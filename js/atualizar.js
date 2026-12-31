@@ -14,7 +14,6 @@ import { anosQueFaltam } from './motor/tesouro.js';
 
 export const chaves = () => estado.meta.chaves ?? {};
 const recente = (iso, minutos) => iso && Date.now() - new Date(iso) < minutos * 60000;
-const pausa = ms => new Promise(r => setTimeout(r, ms));
 
 const posicoesAtuais = () => [...calcular({ ativos: mapa('ativo'), operacoes: lista('operacao'), eventos: lista('evento'), proventos: lista('provento') }).values()];
 const primeiraData = id => [...lista('operacao'), ...lista('evento').filter(e => e.destinoId === id).map(e => ({ ...e, ativoId: id }))].filter(o => o.ativoId === id).map(o => o.data).sort()[0];
@@ -65,20 +64,42 @@ async function executar({ manual = false } = {}) {
     if (!deFora.length) return;
     if (!chaveTd) { for (const a of deFora) falhou(a.id, new Error(`${a.ticker}: para cotar ativos do exterior, cadastre a chave gratuita da Twelve Data em Ajustes ou informe o preço à mão.`)); return; }
     const fila = [...deFora].sort((a, b) => (estado.cotacoes.get(a.id)?.consultadoEm ?? '').localeCompare(estado.cotacoes.get(b.id)?.consultadoEm ?? ''));
-    for (const a of fila.slice(0, td.POR_MINUTO)) {
+    let faltou = 0;
+    for (const a of fila) {
+      if (recente(estado.cotacoes.get(a.id)?.consultadoEm, 2)) continue;
+      if (!td.vagas()) { faltou++; continue; }
       try {
         const c = await td.cotar(a, chaveTd);
         if (c) { cotacoes[a.id] = c; if (c.data && !c.aberta) series[a.id] = { [c.data]: [c.preco, 'td', 0] }; }
       } catch (e) { falhou(a.id, e); if ([401, 429, 'rede'].includes(e.codigo)) break; }
     }
-    if (fila.length > td.POR_MINUTO) falhou(null, new Error(`A Twelve Data permite ${td.POR_MINUTO} consultas por minuto. Toque em atualizar de novo em 1 minuto para cotar os outros ${fila.length - td.POR_MINUTO}.`));
+    if (faltou) falhou(null, new Error(`A Twelve Data permite ${td.POR_MINUTO} consultas por minuto. Toque em atualizar de novo em 1 minuto para cotar ${faltou === 1 ? 'o que faltou' : `os outros ${faltou}`}.`));
   })());
   tarefas.push(atualizarCambio(series, falhou), atualizarIndices(series, falhou), atualizarTesouro(series, meta, falhou));
   await Promise.all(tarefas);
   meta.atualizacao = { em: new Date().toISOString(), falhas };
   await gravarMercado({ series, cotacoes, meta });
   await completarCadastros();
+  completarExterior().catch(e => console.warn('Histórico do exterior:', e.message)); // segue em segundo plano, no ritmo permitido
   return { falhas };
+}
+/** Completa sozinho o histórico dos ativos do exterior, inclusive os já vendidos. Cada um é tentado uma vez por dia. */
+let completando = null;
+export function completarExterior() { return (completando ??= executarExterior().finally(() => { completando = null; })); }
+async function executarExterior() {
+  const { td: chaveTd } = chaves(); if (!chaveTd || demo()) return;
+  const alvos = posicoesAtuais().filter(e => !['B3', 'TD'].includes(e.ativo.mercado)).map(e => ({ a: e.ativo, primeira: primeiraData(e.ativo.id), fim: Math.abs(e.q) > 1e-8 ? hoje() : e.linha.at(-1)?.data })).filter(x => x.primeira && x.fim);
+  for (const { a, primeira, fim } of alvos) {
+    const de = td.faltaDesde(estado.series.get(a.id)?.pontos, primeira, fim); if (!de || estado.meta.historicoTd?.[a.id] === hoje()) continue;
+    await td.esperarVaga(); if (chaves().td !== chaveTd) return;
+    try {
+      const pontos = await td.historico(a, chaveTd, somarDias(de, -7), hoje());
+      await gravarMercado({ series: { [a.id]: pontos }, meta: { historicoTd: { ...estado.meta.historicoTd, [a.id]: hoje() } } });
+    } catch (e) {
+      console.warn(`Histórico de ${a.ticker}:`, e.message); if ([401, 429, 'rede'].includes(e.codigo)) return; // tenta de novo na próxima atualização
+      await gravarMercado({ meta: { historicoTd: { ...estado.meta.historicoTd, [a.id]: hoje() } } });
+    }
+  }
 }
 /** Ativos importados sem internet ganham nome, classe e setor quando o catálogo chega. */
 async function completarCadastros() {
@@ -138,7 +159,7 @@ export async function cambioDoDia(moeda, data) {
 
 /** Histórico de fechamentos para os ativos que já estiveram na carteira. */
 export async function buscarHistorico(progresso = () => {}) {
-  const { brapi: token, td: chaveTd } = chaves(), falhas = [], feitos = []; let naTd = 0;
+  const { brapi: token, td: chaveTd } = chaves(), falhas = [], feitos = [];
   const alvos = posicoesAtuais().map(e => e.ativo).filter(a => a.mercado !== 'TD'); // o Tesouro já vem completo em cada atualização
   for (const [i, a] of alvos.entries()) {
     progresso(i, alvos.length, a.ticker);
@@ -150,8 +171,8 @@ export async function buscarHistorico(progresso = () => {}) {
         pontos = await brapi.historico(a.ticker, token, de);
       } else {
         if (!chaveTd) { falhas.push({ id: a.id, texto: `${a.ticker}: precisa da chave gratuita da Twelve Data.` }); continue; }
-        if (naTd && naTd % td.POR_MINUTO === 0) { progresso(i, alvos.length, `${a.ticker} (aguardando 1 minuto pelo limite da Twelve Data)`); await pausa(61000); }
-        naTd++; pontos = await td.historico(a, chaveTd, de, hoje());
+        await td.esperarVaga(s => progresso(i, alvos.length, `${a.ticker} (a Twelve Data libera mais consultas em ${s} segundos)`));
+        pontos = await td.historico(a, chaveTd, de, hoje());
       }
       await gravarMercado({ series: { [a.id]: pontos } });
       feitos.push(`${a.ticker}: ${Object.keys(pontos).length} fechamentos`);
