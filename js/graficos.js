@@ -1,4 +1,5 @@
 // Gráficos em SVG desenhados na largura real do cartão, com leitura por toque, mouse e teclado.
+import { fatiaEm } from './geometria.js';
 import { html } from './ui.js';
 import { animar, porAnimar, esquecer, parado } from './animacao.js';
 
@@ -14,7 +15,7 @@ export function grafico(spec) {
 }
 const TRACO = 1300, escalas = new Map(); // a escala que cada gráfico usava, para a mudança ser contínua
 export function ligarGraficos(raiz, novaTela) {
-  observador.disconnect(); if (novaTela) escalas.clear();
+  observador.disconnect(); if (novaTela) { escalas.clear(); lembrado = null; }
   const vivos = new Set();
   for (const el of raiz.querySelectorAll('[data-g]')) {
     const g = espera.get(el.dataset.g); if (!g) continue;
@@ -123,6 +124,7 @@ function desenhar(el, g) {
   el.onpointerup = e => { if (e.pointerType === 'mouse' || !em) return; if (!em.arrastou) { doPonteiro(e); if (atual === em.i && !g.aoEscolher) mostrar(null); } em = null; };
   el.onpointercancel = () => { em = null; mostrar(null); };
   if (g.aoEscolher) { el.style.cursor = 'pointer'; el.onclick = () => { if (atual != null) g.aoEscolher(atual); }; }
+  el.apagar = () => { if (atual != null) mostrar(null); };
   el.onpointerleave = e => { if (e.pointerType === 'mouse') mostrar(null); };
   el.onblur = () => mostrar(null);
   el.onkeydown = e => { const passo = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (passo) { e.preventDefault(); mostrar(Math.max(0, Math.min(k - 1, (atual ?? (passo > 0 ? -1 : k)) + passo))); } else if (e.key === 'Escape') mostrar(null); else if ((e.key === 'Enter' || e.key === ' ') && g.aoEscolher && atual != null) { e.preventDefault(); g.aoEscolher(atual); } };
@@ -133,24 +135,53 @@ export function pizza(itens, { centro, sub, rotulo, formato, valor, chave = rotu
   const fatias = itens.map((x, i) => {
     const de = a, ate = a += x.valor / total * 2 * Math.PI, longa = ate - de > Math.PI ? 1 : 0;
     const d = itens.length === 1 ? `M${p(0, R)}A${R},${R} 0 1 1 ${p(Math.PI, R)}A${R},${R} 0 1 1 ${p(0, R)}M${p(0, r)}A${r},${r} 0 1 0 ${p(Math.PI, r)}A${r},${r} 0 1 0 ${p(0, r)}z` : `M${p(de, R)}A${R},${R} 0 ${longa} 1 ${p(ate, R)}L${p(ate, r)}A${r},${r} 0 ${longa} 0 ${p(de, r)}z`;
-    return html`<path data-i="${i}" d="${d}" fill="${x.cor}" stroke="var(--cartao)" stroke-width="${itens.length === 1 ? 0 : 1.2}"/>`;
+    return html`<path data-i="${i}" data-peso="${x.valor}" d="${d}" fill="${x.cor}" stroke="var(--cartao)" stroke-width="${itens.length === 1 ? 0 : 1.2}"/>`;
   });
   // A máscara é um arco que se fecha: na entrada, ele revela as fatias girando a partir do topo.
   return html`<div class="pizza" data-entra="${chave}"><div class="disco" style="--n:${Math.max(centro.length, ...itens.map(x => (valor ? valor(x) : formato(x)).length))}"><svg viewBox="4 4 112 112" role="img" aria-label="${rotulo}"><mask id="${id}" maskUnits="userSpaceOnUse" x="0" y="0" width="120" height="120"><circle class="varre" cx="60" cy="60" r="42" fill="none" stroke="#fff" stroke-width="26" pathLength="1" transform="rotate(-90 60 60)"/></mask><g mask="url(#${id})"><g class="gira">${fatias}</g></g></svg><p><strong data-final="${centro}">${centro}</strong>${sub ? html`<span data-final="${sub}">${sub}</span>` : ''}</p></div>
     <ul>${itens.map((x, i) => html`<li data-i="${i}" data-valor="${valor ? valor(x) : formato(x)}" data-nome="${x.nome}" data-parte="${formato(x)}" style="--i:${i}"><i style="background:${x.cor}"></i><span>${x.nome}</span><b>${formato(x)}</b></li>`)}</ul></div>`;
 }
-/** Passar o mouse ou tocar em uma fatia, no disco ou na lista, mostra o valor dela no centro. */
+let lembrado = null; // fatia escolhida com o dedo: continua acesa se a tela se redesenha por baixo
+/** Destaca uma fatia e mostra o valor dela no centro. Mouse: ao passar. Dedo: ao tocar, ou segurando e deslizando em volta. */
 function ligarPizza(el) {
-  const forte = el.querySelector('.disco strong'), texto = el.querySelector('.disco p span'), li = i => el.querySelector(`li[data-i="${i}"]`);
+  const forte = el.querySelector('.disco strong'), texto = el.querySelector('.disco p span'), svg = el.querySelector('svg'), itens = [...el.querySelectorAll('li')], partes = [...el.querySelectorAll('path[data-i]')].map(x => +x.dataset.peso);
   const focar = i => {
     if (i == null) { if (el.dataset.foco == null) return; delete el.dataset.foco; delete forte.dataset.foco; forte.textContent = forte.dataset.final; if (texto) texto.textContent = texto.dataset.final; }
-    else { const x = li(i); el.dataset.foco = i; forte.dataset.foco = ''; forte.textContent = x.dataset.valor; if (texto) texto.textContent = x.dataset.valor === x.dataset.parte ? x.dataset.nome : `${x.dataset.nome} · ${x.dataset.parte}`; }
+    else { if (el.dataset.foco === String(i)) return; const x = itens[i]; el.dataset.foco = i; forte.dataset.foco = ''; forte.textContent = x.dataset.valor; if (texto) texto.textContent = x.dataset.valor === x.dataset.parte ? x.dataset.nome : `${x.dataset.nome} · ${x.dataset.parte}`; }
     el.querySelectorAll('[data-i]').forEach(x => x.classList.toggle('foco', i != null && x.dataset.i === String(i)));
   };
-  el.onpointerover = e => { const x = e.target.closest('[data-i]'); if (e.pointerType === 'mouse') focar(x?.dataset.i ?? null); };
+  el.onpointerover = e => { if (e.pointerType === 'mouse') focar(e.target.closest('[data-i]')?.dataset.i ?? null); };
   el.onpointerleave = e => { if (e.pointerType === 'mouse') focar(null); };
-  el.onclick = e => { const x = e.target.closest('[data-i]'); if (x && e.pointerType !== 'mouse') focar(el.dataset.foco === x.dataset.i ? null : x.dataset.i); };
+  // Dedo. O "click" não serve: no Safari do iPhone ele diz que veio de um mouse.
+  const noDedo = (x, y, solto) => {
+    const li = document.elementFromPoint(x, y)?.closest('li[data-i]'); if (li && el.contains(li)) return +li.dataset.i;
+    const q = svg.getBoundingClientRect(), dx = x - q.left - q.width / 2, dy = y - q.top - q.height / 2, raio = Math.hypot(dx, dy) / q.width * 112;
+    return raio < (solto ? 6 : 27) || raio > (solto ? 90 : 60) ? null : fatiaEm(partes, (Math.atan2(dx, -dy) + 2 * Math.PI) % (2 * Math.PI), 11 / (q.width / 2));
+  };
+  let t = null; const escolher = i => { focar(i); lembrado = i == null ? null : { grafico: el.dataset.entra, nome: itens[i].dataset.nome }; }, antes = () => (el.dataset.foco == null ? null : +el.dataset.foco);
+  const largar = () => { clearTimeout(t?.acende); clearTimeout(t?.prende); t = null; };
+  el.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' || !e.isPrimary) return; largar(); const i = noDedo(e.clientX, e.clientY);
+    t = { x: e.clientX, y: e.clientY, i, antes: antes(), preso: false };
+    if (i != null) { t.acende = setTimeout(() => focar(i), 90); t.prende = setTimeout(() => { t.preso = true; }, 260); }
+  });
+  el.addEventListener('pointermove', e => {
+    if (!t || t.i == null || e.pointerType === 'mouse') return; const dx = Math.abs(e.clientX - t.x), dy = Math.abs(e.clientY - t.y);
+    if (!t.preso && dx > 8 && dx > dy) t.preso = true;
+    if (t.preso && (t.andou ||= dx + dy > 6)) focar(noDedo(e.clientX, e.clientY, true) ?? antes());
+  });
+  el.addEventListener('pointerup', e => {
+    if (!t || e.pointerType === 'mouse') return; const { i, antes: era, andou } = t; largar();
+    escolher(andou ? antes() : i == null || i === era ? null : i);
+  });
+  el.addEventListener('pointercancel', () => { if (!t) return; const era = t.antes; largar(); focar(era); }); // era rolagem da página
+  el.addEventListener('touchmove', e => { if (t?.preso && e.cancelable) e.preventDefault(); }, { passive: false });
+  el.addEventListener('contextmenu', e => { if (t) e.preventDefault(); });
+  el.apagar = () => escolher(null);
+  if (lembrado?.grafico === el.dataset.entra) { const i = itens.findIndex(x => x.dataset.nome === lembrado.nome); if (i >= 0) focar(i); }
 }
+// Tocar fora apaga o destaque, como tirar o mouse de cima.
+document.addEventListener('click', e => { document.querySelectorAll('.pizza[data-foco], .grafico').forEach(x => { if (!x.contains(e.target)) x.apagar?.(); }); });
 /** Linha miúda, sem eixos: só mostra o formato. O número vai escrito ao lado. */
 export function faisca(valores, cor, chave = '') {
   const v = valores.filter(x => x != null); if (v.length < 2) return '';

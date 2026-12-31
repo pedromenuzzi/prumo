@@ -119,7 +119,7 @@ document.addEventListener('focusout', esconderDica);
 // No toque, a dica abre no botão de informação e nas pílulas de porcentagem. O resto da linha continua levando ao ativo.
 let dedo = false; document.addEventListener('pointerdown', e => { dedo = e.pointerType !== 'mouse'; }, true);
 document.addEventListener('click', e => {
-  const b = e.target.closest?.(dedo ? '.ajuda, .pilula[data-dica], small[data-dica]' : '.ajuda'); if (!b) return esconderDica();
+  const b = e.target.closest?.(dedo ? '.ajuda, [data-dica]' : '.ajuda'); if (!b) return esconderDica();
   e.preventDefault(); e.stopPropagation(); if (alvo === b && e.detail && dedo) return esconderDica();
   mostrar(b); if (dedo && !b.matches('.ajuda')) aprendeuToque();
 }, true);
