@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ATIVOS, compra, venda, evento, provento, serie, montar, perto } from './apoio.js';
-import { perimetroDeTitulos, perimetroComCaixa, periodo, semOsQueFaltam, comUltimoPreco, composicaoEm, ponderadaPeloDinheiro, ultimaSessao, decompor } from '../js/motor/rentabilidade.js';
+import { perimetroDeTitulos, perimetroComCaixa, periodo, semOsQueFaltam, comPrecoProximo, composicaoEm, ponderadaPeloDinheiro, ultimaSessao, decompor } from '../js/motor/rentabilidade.js';
 import { lancamentosDeCaixa, saldoPorMoeda, saldosInformados } from '../js/motor/caixa.js';
 
 const A = 'B3:AAAA3', B = 'B3:BBBB4', U = 'EUA:USUS';
@@ -155,24 +155,24 @@ test('ativo sem fechamentos fica de fora, com nome, em vez de travar a conta', (
   assert.equal(semOsQueFaltam({ ...dados, trocas: [['B3:FFFF11', 'B3:AAAA3']] }, null, '2025-03-31', r.twr.faltando), null); // a troca leva o par junto
 });
 
-test('sem fechamento do dia, vale o último preço real de até 45 dias, com o ativo nomeado', () => {
+test('sem fechamento do dia, vale o preço real mais próximo, com o ativo nomeado', () => {
   const operacoes = [compra('B3:AAAA3', '2025-01-02', 100, 10), compra('B3:FFFF11', '2025-02-03', 2, 100), compra('B3:AAAA3', '2025-03-03', 10, 12), compra('B3:FFFF11', '2025-03-10', 1, 104)];
   const aaaa = { '2025-01-02': 10, '2025-01-31': 11, '2025-02-03': 11, '2025-02-28': 11.5, '2025-03-03': 12, '2025-03-07': 12, '2025-03-10': 12, '2025-03-31': 13 };
   const m = montar({ operacoes, series: { 'B3:AAAA3': serie(aaaa) } }), dados = { estados: m.estados, precos: m.precos, hoje: '2025-12-30' };
   const r = periodo(perimetroDeTitulos(m.estados, m.precos, '2025-12-30'), null, '2025-03-31', '2025-12-30');
   assert.equal(r.twr.valor, null); assert.ok(r.twr.faltando.every(x => x.id === 'B3:FFFF11'));
-  const q = comUltimoPreco(dados, null, '2025-03-31', r.twr.faltando);
-  // 03/02 abre FFFF11 a 100; até a véspera de 10/03 ela segue a 100; em 10/03 passa a 104 e fica assim até o fim
-  const k = (1100 / 1000) * (1300 / (1100 + 200)) * ((1150 + 200) / 1300) * ((1320 + 200) / (1350 + 120)) * ((1320 + 312) / (1320 + 200 + 104)) * ((1430 + 312) / (1320 + 312));
+  const q = comPrecoProximo(dados, null, '2025-03-31', r.twr.faltando);
+  // FFFF11 só tem os preços de 03/02 (100) e 10/03 (104); na véspera de 03/03 o mais próximo já é o de 10/03
+  const k = (1100 / 1000) * ((1150 + 208) / 1300) * ((1320 + 208) / (1358 + 120)) * ((1430 + 312) / (1320 + 312));
   assert.deepEqual(q.antigos, ['B3:FFFF11']); assert.deepEqual(q.fora, []); perto(assert, q.twr.valor, k - 1); perto(assert, q.resultado, 1430 + 312 - 1000 - 200 - 120 - 104);
   perto(assert, q.peso, 304 / 1424);
-  const c = composicaoEm(m.estados, m.precos, '2025-02-28'); assert.deepEqual([c.antigos, c.semPreco], [['B3:FFFF11'], []]); perto(assert, c.ganho, 150);
+  const c = composicaoEm(m.estados, m.precos, '2025-02-28'); assert.deepEqual([c.antigos, c.semPreco], [['B3:FFFF11'], []]); perto(assert, c.ganho, 150 + 8);
 });
 
 test('preço velho demais não serve: o ativo volta a ficar de fora', () => {
   const operacoes = [compra('B3:AAAA3', '2025-01-02', 100, 10), compra('B3:FFFF11', '2025-01-03', 2, 100)];
   const m = montar({ operacoes, series: { 'B3:AAAA3': serie({ '2025-01-02': 10, '2025-01-03': 10, '2025-03-31': 13 }) } }), dados = { estados: m.estados, precos: m.precos, hoje: '2025-12-30' };
-  const r = periodo(perimetroDeTitulos(m.estados, m.precos, '2025-12-30'), null, '2025-03-31', '2025-12-30'), q = comUltimoPreco(dados, null, '2025-03-31', [...r.twr.faltando, ...r.mwr.faltando]);
+  const r = periodo(perimetroDeTitulos(m.estados, m.precos, '2025-12-30'), null, '2025-03-31', '2025-12-30'), q = comPrecoProximo(dados, null, '2025-03-31', [...r.twr.faltando, ...r.mwr.faltando]);
   assert.deepEqual([q.fora, q.antigos], [['B3:FFFF11'], []]); perto(assert, q.twr.valor, 0.3);
   assert.deepEqual(composicaoEm(m.estados, m.precos, '2025-03-31').semPreco, ['B3:FFFF11']);
 });
@@ -181,5 +181,11 @@ test('se os preços antigos pesariam demais, a conta não é feita com eles', ()
   const operacoes = [compra('B3:AAAA3', '2025-01-02', 10, 10), compra('B3:FFFF11', '2025-01-03', 10, 100)];
   const m = montar({ operacoes, series: { 'B3:AAAA3': serie({ '2025-01-02': 10, '2025-01-03': 10, '2025-01-31': 13 }) } }), dados = { estados: m.estados, precos: m.precos, hoje: '2025-12-30' };
   const r = periodo(perimetroDeTitulos(m.estados, m.precos, '2025-12-30'), null, '2025-01-31', '2025-12-30');
-  assert.equal(comUltimoPreco(dados, null, '2025-01-31', [...r.twr.faltando, ...r.mwr.faltando]), null);
+  assert.equal(comPrecoProximo(dados, null, '2025-01-31', [...r.twr.faltando, ...r.mwr.faltando]), null);
+});
+
+test('preço mais próximo: antes ou depois, na escala de quantidades da data pedida', () => {
+  const m = montar({ operacoes: [compra('B3:AAAA3', '2025-01-02', 10, 40), compra('B3:AAAA3', '2025-02-20', 10, 22)], eventos: [{ id: 'd', tipo: 'desdobramento', ativoId: 'B3:AAAA3', data: '2025-02-10', de: 1, para: 2 }] });
+  const p = d => m.precos.maisProximo('B3:AAAA3', d, 45)?.valor;
+  perto(assert, p('2025-01-10'), 40); perto(assert, p('2025-02-05'), 44); perto(assert, p('2025-02-19'), 22); assert.equal(p('2025-06-30'), undefined);
 });

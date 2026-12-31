@@ -51,11 +51,20 @@ export class Precos {
   /** Fechamento mais recente até a data, na escala de quantidades daquela data. */
   em(id, data, tolerancia = TOLERANCIA) {
     const o = this.#ultimaAte(id, data);
-    if (!o || diasEntre(o.data, data) > tolerancia) return null;
-    let valor = o.valor;
-    if (o.base === 1 && o.obtido) valor = o.obtido >= data ? valor * this.fator(id, data, o.obtido) : valor / this.fator(id, o.obtido, data);
-    else valor /= this.fator(id, o.data, data);
-    return { valor, data: o.data, fonte: o.fonte };
+    return !o || diasEntre(o.data, data) > tolerancia ? null : { valor: this.#naEscala(id, o, data), data: o.data, fonte: o.fonte };
+  }
+
+  /** Preço real mais próximo no tempo, antes ou depois, a até `folga` dias. Só para contas marcadas como aproximadas. */
+  maisProximo(id, data, folga) {
+    const antes = this.#ultimaAte(id, data), depois = this.observacoes(id).find(o => o.data > data), longe = o => (o ? Math.abs(diasEntre(o.data, data)) : Infinity);
+    const o = longe(depois) < longe(antes) ? depois : antes;
+    return longe(o) > folga ? null : { valor: this.#naEscala(id, o, data), data: o.data, fonte: o.fonte };
+  }
+
+  /** O preço de uma observação na escala de quantidades de outra data, contando desdobramentos entre as duas. */
+  #naEscala(id, o, data) {
+    const de = o.base === 1 && o.obtido ? o.obtido : o.data;
+    return de >= data ? o.valor * this.fator(id, data, de) : o.valor / this.fator(id, de, data);
   }
 
   /** Cotação mais recente. `referencia` é o dia do preço; `data` é null quando a fonte não informa o horário do negócio. */

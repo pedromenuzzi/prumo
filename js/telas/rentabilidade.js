@@ -1,6 +1,6 @@
 import { html, acoes, cls, nota } from '../ui.js';
 import * as f from '../formato.js';
-import { visao, filtro, PERIODOS, calcularPeriodo, entreDatas, curva, inicioDoPeriodo } from '../visao.js';
+import { visao, filtro, PERIODOS, calcularPeriodo, entreDatas, curva, inicioDoPeriodo, doGrupo } from '../visao.js';
 import { periodo, ultimaSessao, decompor, perimetroDeTitulos } from '../motor/rentabilidade.js';
 import { INDICES, variacaoDoIndice } from '../motor/indices.js';
 import { diasEntre, fimDoMes, meses, somarDias } from '../datas.js';
@@ -46,8 +46,8 @@ function porMes(v) {
   const val = r => r?.twr.valor ?? r?.parcial?.twr.valor ?? null, fora = new Map(), antigos = new Set(), ate = d => (d < v.dia ? d : v.dia), anos = [...new Set(meses(primeira, v.dia).map(m => m.slice(0, 4)))].reverse();
   const linhas = anos.map(a => ({ ano: a, meses: f.NOMES_MES.map((_, i) => { const m = `${a}-${String(i + 1).padStart(2, '0')}`, ini = somarDias(`${m}-01`, -1); if (m > v.dia.slice(0, 7) || m < primeira.slice(0, 7)) return null; const r = entreDatas(v, ini, ate(fimDoMes(`${m}-01`))); if (r?.twr.valor == null && r?.parcial) { r.parcial.antigos.forEach(x => antigos.add(x)); if (r.parcial.fora.length) { const t = ressalva(r.parcial); fora.set(t, [...(fora.get(t) ?? []), m]); } } return val(r); }), noAno: val(entreDatas(v, `${+a - 1}-12-31`, ate(`${a}-12-31`))), total: val(entreDatas(v, null, ate(`${a}-12-31`))) }));
   if (!linhas.some(l => l.meses.some(x => x != null))) return '';
-  return html`<section class="cartao"><header><h2>Mês a mês</h2><p class="mini suave">ponderada pelo tempo; total desde o início</p></header>${tabelaAnual(linhas, x => f.pct(x), [['No ano', l => l.noAno], ['Total', l => l.total]], cls)}
-    ${fora.size ? html`<p class="mini suave" style="margin-top:10px">${[...fora].map(([t, ms]) => `Conta ${t} em ${ms.map(m => f.mesAno(m).replace('/20', '/')).join(', ')}`).join('. ')}, por falta de preços antigos.</p>` : ''}${antigos.size ? html`<p class="mini suave" style="margin-top:10px">Nos meses sem preço do dia de ${listar([...antigos])}, vale o último preço real.</p>` : ''}</section>`;
+  return html`<section class="cartao"><header><h2>Mês a mês</h2><p class="mini suave">por cotas; total desde o início</p></header>${tabelaAnual(linhas, x => f.pct(x), [['No ano', l => l.noAno], ['Total', l => l.total]], cls)}
+    ${fora.size ? html`<p class="mini suave" style="margin-top:10px">${[...fora].map(([t, ms]) => `Conta ${t} em ${ms.map(m => f.mesAno(m).replace('/20', '/')).join(', ')}`).join('. ')}, por falta de preços antigos.</p>` : ''}${antigos.size ? html`<p class="mini suave" style="margin-top:10px">Nos meses sem preço do dia de ${listar([...antigos])}, vale o preço real mais próximo.</p>` : ''}</section>`;
 }
 function porPeriodo(v) {
   const s = ultimaSessao(v.estados, v.precos, v.dia), linhas = ['mes', 'm3', 'ano', 'a1', 'inicio'].map(k => [k, calcularPeriodo(v, k)]);
@@ -57,10 +57,10 @@ function porPeriodo(v) {
   const resultado = r => { const x = r?.resultado ?? r?.parcial?.resultado; return html`<td class="d"><span class="${cls(x)}">${f.moeda(x, 'BRL', { sinal: true })}</span>${r && r.resultado == null && x != null ? sem(r) : ''}</td>`; };
   const parciais = linhas.map(([, r]) => r?.parcial).filter(Boolean), maior = parciais.sort((a, b) => b.parte - a.parte || b.antigos.length - a.antigos.length)[0];
   return html`<section><header class="linha entre"><h2>Por período</h2><p class="mini suave">em reais, ${v.controlado ? 'com o caixa' : 'sem o caixa'}</p></header>
-      <div class="rolagem"><table><thead><tr><th scope="col">Período</th><th scope="col" class="d">Pelo tempo</th><th scope="col" class="d">Pelo dinheiro</th><th scope="col" class="d">Resultado</th></tr></thead><tbody>
+      <div class="rolagem"><table><thead><tr><th scope="col">Período</th><th scope="col" class="d">Por cotas</th><th scope="col" class="d">Pelo dinheiro</th><th scope="col" class="d">Resultado</th></tr></thead><tbody>
         <tr><td>Última sessão<small>${s.sessao ? f.data(s.sessao) : ''}${s.faltando.length ? ' (parcial)' : ''}</small></td><td class="d">${s.valor == null ? html`<span class="suave">indisponível</span>` : variacao(s.valor)}</td><td class="d suave">igual</td><td class="d ${cls(s.resultado)}">${f.moeda(s.resultado, 'BRL', { sinal: true })}</td></tr>
         ${linhas.map(([k, r]) => html`<tr><td>${PERIODOS[k]}<small>${r ? `desde ${f.data(somarDias(r.inicio, 1))}` : 'sem posições'}</small></td><td class="d">${celula(r, 'twr')}</td><td class="d">${celula(r, 'mwr')}</td>${resultado(r)}</tr>`)}</tbody></table></div>
-      <ul class="mini suave texto" style="margin-top:12px;padding-left:18px"><li><b>Ponderada pelo tempo</b> (TWR): o desempenho dos ativos, sem efeito do tamanho ou da data dos aportes. É o número certo para comparar com um índice.</li><li><b>Ponderada pelo dinheiro</b> (MWR ou TIR): o retorno do seu dinheiro, com o peso e a data de cada aporte.</li><li><b>a.a.</b>: a mesma taxa convertida para um ano.</li></ul></section>
+      <ul class="mini suave texto" style="margin-top:12px;padding-left:18px"><li><b>Por cotas</b> (ponderada pelo tempo ou TWR): o desempenho dos ativos, sem efeito do tamanho ou da data dos aportes. É o número certo para comparar com um índice.</li><li><b>Ponderada pelo dinheiro</b> (MWR ou TIR): o retorno do seu dinheiro, com o peso e a data de cada aporte.</li><li><b>a.a.</b>: a mesma taxa convertida para um ano.</li></ul></section>
     ${falta.size && maior && !maior.fora.length ? html`<p class="mini suave">${explicarRessalva(maior)}</p>` : falta.size ? nota(html`<p><b>Faltam fechamentos para completar o cálculo.</b> ${explicarFalta([...falta.values()])}.</p>${maior ? html`<p>${explicarRessalva(maior)}</p>` : ''}<p><a href="#/ajustes/precos">Buscar ou importar histórico de preços</a></p>`, 'alerta') : ''}`;
 }
 function decomposicao(v, p) {
@@ -73,7 +73,7 @@ function decomposicao(v, p) {
     ${temFora ? html`<p class="mini suave" style="padding:12px 0">Da valorização atual, ${f.moeda(cambio, 'BRL', { sinal: true })} vêm da variação do câmbio.</p>` : ''}</section>`;
 }
 function porAtivo(v) {
-  const l = v.estados.map(e => ({ e, r: periodo(perimetroDeTitulos([e], v.precos, v.dia), inicioDoPeriodo(filtro.periodo, v.dia), v.dia, v.dia) })).filter(x => x.r && (x.r.valorInicial !== 0 || x.r.entradas || x.r.saidas)).sort((a, b) => (b.r.resultado ?? -Infinity) - (a.r.resultado ?? -Infinity));
+  const l = v.estados.map(e => ({ e, r: doGrupo(v, [e], inicioDoPeriodo(filtro.periodo, v.dia)) })).filter(x => x.r && (x.r.valorInicial !== 0 || x.r.entradas || x.r.saidas)).sort((a, b) => (b.r.resultado ?? -Infinity) - (a.r.resultado ?? -Infinity));
   if (!l.length) return '';
-  return html`<section><header class="linha entre"><h2>Por ativo · ${PERIODOS[filtro.periodo].toLowerCase()}</h2></header><div class="rolagem"><table><thead><tr><th scope="col">Ativo</th><th scope="col" class="d">Pelo tempo</th><th scope="col" class="d">Pelo dinheiro</th><th scope="col" class="d">Resultado</th></tr></thead><tbody>${l.map(({ e, r }) => html`<tr><td><a class="papel" href="#/ativo/${e.id}">${e.ativo.ticker}</a></td><td class="d ${cls(r.twr.valor)}">${f.pct(r.twr.valor, { sinal: true })}</td><td class="d ${cls(r.mwr.valor)}">${f.pct(r.mwr.valor, { sinal: true })}</td><td class="d ${cls(r.resultado)}">${f.moeda(r.resultado, 'BRL', { sinal: true })}</td></tr>`)}</tbody></table></div></section>`;
+  return html`<section><header class="linha entre"><h2>Por ativo · ${PERIODOS[filtro.periodo].toLowerCase()}</h2></header><div class="rolagem"><table><thead><tr><th scope="col">Ativo</th><th scope="col" class="d">Por cotas</th><th scope="col" class="d">Pelo dinheiro</th><th scope="col" class="d">Resultado</th></tr></thead><tbody>${l.map(({ e, r }) => html`<tr><td><a class="papel" href="#/ativo/${e.id}">${e.ativo.ticker}</a></td><td class="d ${cls(r.twr.valor)}">${f.pct(r.twr.valor, { sinal: true })}</td><td class="d ${cls(r.mwr.valor)}">${f.pct(r.mwr.valor, { sinal: true })}</td><td class="d ${cls(r.resultado)}">${f.moeda(r.resultado, 'BRL', { sinal: true })}</td></tr>`)}</tbody></table></div></section>`;
 }

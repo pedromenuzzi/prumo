@@ -1,3 +1,4 @@
+import { FOLGA } from '../motor/rentabilidade.js';
 import { html, acoes, cls, nota, icone } from '../ui.js';
 import { estado, lista, demo } from '../estado.js';
 import { filtro, PERIODOS, contas, nomeDe } from '../visao.js';
@@ -51,7 +52,7 @@ export const listar = ids => { const n = ids.map(nomeDe); return n.length > 3 ? 
 /** "sem AAAA3" ou "BBBB4 aproximado": acompanha todo número em que faltaram fechamentos. */
 export const ressalva = p => (p.fora.length ? `sem ${listar(p.fora)}` : `${listar(p.antigos)} ${p.antigos.length > 1 ? 'aproximados' : 'aproximado'}`);
 /** A mesma ressalva, por extenso. */
-export const explicarRessalva = p => [p.antigos.length ? `${listar(p.antigos)} não ${p.antigos.length > 1 ? 'têm' : 'tem'} preço de todos os dias. Quando falta, vale o último preço real, de até ${p.folga} dias antes.` : '', p.fora.length ? `A conta não inclui ${listar(p.fora)}, por falta de preços antigos. O que ficou de fora chegou a ${f.pct(p.parte, { casas: 0 })} do custo.` : ''].filter(Boolean).join(' ');
+export const explicarRessalva = p => [p.antigos.length ? `${listar(p.antigos)} não ${p.antigos.length > 1 ? 'têm' : 'tem'} preço de todos os dias. Quando falta, vale o preço real mais próximo, a até ${FOLGA} dias.` : '', p.fora.length ? `A conta não inclui ${listar(p.fora)}, por falta de preços antigos. O que ficou de fora chegou a ${f.pct(p.parte, { casas: 0 })} do custo.` : ''].filter(Boolean).join(' ');
 export const textoAtualizacao = () => (demo() ? 'Cotações fictícias' : estado.meta.atualizacao ? `Atualizado em ${f.dataHora(estado.meta.atualizacao.em)}` : 'Cotações ainda não consultadas');
 
 export const boasVindas = () => html`<div class="cartao vazio">${icone('carteira')}<h2>Sua carteira começa aqui</h2><p>Importe a planilha de Negociação da Área do Investidor da B3 ou registre a primeira compra. Os dados ficam gravados neste aparelho.</p>

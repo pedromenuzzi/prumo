@@ -4,7 +4,7 @@ import { ATIVOS, compra, venda, provento, serie, montar, perto } from './apoio.j
 import { INDICES, variacaoDoIndice } from '../js/motor/indices.js';
 import { Precos } from '../js/motor/precos.js';
 import { acumulada, composicaoEm, perimetroDeTitulos, periodo } from '../js/motor/rentabilidade.js';
-import { posicao, datasDaCurva } from '../js/visao.js';
+import { posicao, datasDaCurva, porCotas } from '../js/visao.js';
 import { grupoDe, distribuir } from '../js/motor/alocacao.js';
 
 const ix = id => INDICES.find(x => x.id === id), com = s => new Precos({ series: new Map(Object.entries(s)), cotacoes: new Map() });
@@ -47,4 +47,14 @@ test('units contam como ações; curva longa usa fins de mês e não repete a bo
   assert.equal(grupoDe('unit'), 'acao');
   assert.deepEqual(distribuir([{ ativo: { classe: 'unit' }, valorBRL: 1 }, { ativo: { classe: 'acao' }, valorBRL: 3 }], 'classe').map(x => [x.nome, x.valor]), [['Ações', 4]]);
   assert.deepEqual(datasDaCurva('2025-01-30', '2025-06-02'), ['2025-01-30', '2025-02-28', '2025-03-31', '2025-04-30', '2025-06-02']);
+});
+test('as duas rentabilidades: a do dinheiro pesa cada compra, a por cotas não', () => {
+  const m = montar({ operacoes: [compra('B3:AAAA3', '2025-01-02', 1, 10), compra('B3:AAAA3', '2025-02-03', 9, 20)], series: { 'B3:AAAA3': serie({ '2025-01-02': 10, '2025-01-31': 20, '2025-02-03': 20, '2025-03-31': 20 }) } }), v = { precos: m.precos, dia: '2025-03-31', trocas: [] };
+  perto(assert, posicao(m.calc.get('B3:AAAA3'), m.precos, v.dia).retornoPct, 10 / 190);
+  assert.equal(porCotas(v, m.estados).aprox, false); perto(assert, porCotas(v, m.estados).valor, 1);
+});
+test('por cotas de um ativo sem fechamentos: usa os preços das operações e avisa', () => {
+  const m = montar({ operacoes: [compra('B3:FFFF11', '2025-01-02', 1, 100), compra('B3:FFFF11', '2025-02-03', 1, 110)], series: { 'B3:FFFF11': serie({ '2025-03-31': 121 }) } }), v = { precos: m.precos, dia: '2025-03-31', trocas: [] };
+  const c = porCotas(v, m.estados); assert.equal(c.aprox, true);
+  perto(assert, c.valor, 121 / 100 - 1); // a segunda compra não pode diluir o que a primeira já tinha rendido
 });
