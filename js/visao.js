@@ -6,7 +6,7 @@ import { distribuir, grupoDe } from './motor/alocacao.js';
 import { Precos } from './motor/precos.js';
 import { data as dataBR } from './formato.js';
 import { lancamentosDeCaixa, saldoPorMoeda, saldosInformados } from './motor/caixa.js';
-import { perimetroDeTitulos, perimetroComCaixa, periodo, semOsQueFaltam, acumulada } from './motor/rentabilidade.js';
+import { perimetroDeTitulos, perimetroComCaixa, periodo, comUltimoPreco, acumulada } from './motor/rentabilidade.js';
 
 export const filtro = { periodo: 'a1', mercado: '', classe: '', conta: '' };
 export const PERIODOS = { mes: 'Este mês', m3: '3 meses', ano: 'Este ano', a1: '12 meses', inicio: 'Desde o início' };
@@ -102,10 +102,10 @@ export function corDe(dimensao, nome) {
   return CORES[i.indexOf(nome)] ?? 'var(--neutro)';
 }
 
-/** Rentabilidade entre duas datas. Se faltam fechamentos de alguns ativos, `parcial` traz a conta sem eles. */
+/** Rentabilidade entre duas datas. Se faltam fechamentos, `parcial` traz a conta com o último preço conhecido ou sem quem falta. */
 export function entreDatas(v, S, E) {
   const r = periodo(v.perimetro, S, E, v.dia);
-  if (r && r.twr.valor == null && !v.controlado) r.parcial = semOsQueFaltam({ estados: v.estados, precos: v.precos, hoje: v.dia, trocas: v.trocas }, S, E, [...r.twr.faltando, ...r.mwr.faltando]);
+  if (r && r.twr.valor == null && !v.controlado) r.parcial = comUltimoPreco({ estados: v.estados, precos: v.precos, hoje: v.dia, trocas: v.trocas }, S, E, [...r.twr.faltando, ...r.mwr.faltando]);
   return r;
 }
 export const calcularPeriodo = (v, p) => entreDatas(v, inicioDoPeriodo(p, v.dia), v.dia);
@@ -116,12 +116,12 @@ export function datasDaCurva(de, ate) {
   else for (const m of meses(de, ate)) { const d = fimDoMes(`${m}-01`); if (diasEntre(de, d) >= 10 && diasEntre(d, ate) >= 5) ds.push(d); }
   return [de, ...ds, ate];
 }
-/** Rentabilidade acumulada ao longo de um período, ponderada pelo tempo. `parcial` diz quem ficou de fora, se alguém ficou. */
+/** Rentabilidade acumulada ao longo de um período, ponderada pelo tempo. `parcial` diz quem ficou de fora ou entrou com preço antigo. */
 export function curva(v, p) {
   const c = v.curvas ??= {}; if (p in c) return c[p];
   const r = calcularPeriodo(v, p); if (!r) return c[p] = null;
   const parcial = r.twr.valor == null ? r.parcial ?? null : null, datas = datasDaCurva(r.inicio, v.dia);
-  return c[p] = { r, parcial, datas, valor: r.twr.valor ?? parcial?.twr.valor ?? null, valores: acumulada(parcial ? perimetroDeTitulos(parcial.estados, v.precos, v.dia) : v.perimetro, datas, v.dia) };
+  return c[p] = { r, parcial, datas, valor: r.twr.valor ?? parcial?.twr.valor ?? null, valores: acumulada(parcial ? perimetroDeTitulos(parcial.estados, v.precos, v.dia, parcial.folga) : v.perimetro, datas, v.dia) };
 }
 export const contas = () => [...new Set([...lista('operacao'), ...lista('provento'), ...lista('caixa')].map(o => o.conta).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
 export const nomeDe = id => (id.startsWith('FX:') ? `câmbio ${id.slice(3)}/BRL` : mapa('ativo').get(id)?.ticker ?? id);

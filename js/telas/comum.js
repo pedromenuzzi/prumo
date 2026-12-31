@@ -47,8 +47,11 @@ export function explicarFalta(faltando) {
   const itens = [...porId].map(([id, ds]) => `${nomeDe(id)} (${ds.slice(0, 3).map(f.data).join(', ')}${ds.length > 3 ? ` e mais ${ds.length - 3} ${ds.length === 4 ? 'data' : 'datas'}` : ''})`);
   return itens.length > 6 ? `${itens.slice(0, 6).join('; ')} e mais ${itens.length - 6} ativos` : itens.join('; ');
 }
-/** "sem AAAA3, BBBB4": acompanha todo número calculado sem os ativos que não têm fechamentos. */
-export const semQuem = p => { const n = p.fora.map(nomeDe); return `sem ${n.length > 3 ? `${n.slice(0, 2).join(', ')} e mais ${n.length - 2}` : n.length > 1 ? `${n.slice(0, -1).join(', ')} e ${n.at(-1)}` : n[0]}`; };
+export const listar = ids => { const n = ids.map(nomeDe); return n.length > 3 ? `${n.slice(0, 2).join(', ')} e mais ${n.length - 2}` : n.length > 1 ? `${n.slice(0, -1).join(', ')} e ${n.at(-1)}` : n[0]; };
+/** "sem AAAA3" ou "BBBB4 aproximado": acompanha todo número em que faltaram fechamentos. */
+export const ressalva = p => (p.fora.length ? `sem ${listar(p.fora)}` : `${listar(p.antigos)} ${p.antigos.length > 1 ? 'aproximados' : 'aproximado'}`);
+/** A mesma ressalva, por extenso. */
+export const explicarRessalva = p => [p.antigos.length ? `${listar(p.antigos)} não ${p.antigos.length > 1 ? 'têm' : 'tem'} preço de todos os dias. Quando falta, vale o último preço real, de até ${p.folga} dias antes.` : '', p.fora.length ? `A conta não inclui ${listar(p.fora)}, por falta de preços antigos. O que ficou de fora chegou a ${f.pct(p.parte, { casas: 0 })} do custo.` : ''].filter(Boolean).join(' ');
 export const textoAtualizacao = () => (demo() ? 'Cotações fictícias' : estado.meta.atualizacao ? `Atualizado em ${f.dataHora(estado.meta.atualizacao.em)}` : 'Cotações ainda não consultadas');
 
 export const boasVindas = () => html`<div class="cartao vazio">${icone('carteira')}<h2>Sua carteira começa aqui</h2><p>Importe a planilha de Negociação da Área do Investidor da B3 ou registre a primeira compra. Os dados ficam gravados neste aparelho.</p>

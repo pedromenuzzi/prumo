@@ -197,8 +197,11 @@ progress { width: 100%; height: 7px; accent-color: var(--acento); }
   #lateral .marca { display: flex; align-items: center; gap: 10px; padding: 2px 10px 18px; font-size: 20px; font-weight: 700; letter-spacing: -.02em; } #lateral .marca img { width: 30px; height: 30px; border-radius: 8px; }
   #lateral a.nav { display: flex; align-items: center; gap: 12px; padding: 10px 11px; border-radius: 10px; color: var(--tinta2); text-decoration: none; } #lateral a.nav:hover { background: var(--cartao2); color: var(--tinta); } #lateral a.nav[aria-current] { background: var(--acento-fundo); color: var(--tinta); font-weight: 600; }
   #lateral .rodape { margin-top: auto; padding: 10px; font-size: 13px; color: var(--tinta2); }
+  #lateral .recolher { margin-left: auto; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--tinta2); } #lateral .recolher:hover { background: var(--cartao2); color: var(--tinta); } #lateral .marca { padding-right: 0; }
+  .recolhido#app { grid-template-columns: 72px minmax(0, 1fr); } .recolhido #lateral .marca { flex-direction: column; gap: 14px; padding: 2px 0 12px; } .recolhido #lateral .recolher { margin: 0; }
+  .recolhido #lateral .rot { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } .recolhido #lateral a.nav { justify-content: center; padding: 11px 0; } .recolhido #lateral .rodape { text-align: center; color: var(--alerta); }
   #abas { display: none; } #topo { padding-top: 18px; } #topo h1 { font-size: 26px; }
-  #conteudo { padding-bottom: 60px; } #topo, #conteudo { width: 100%; max-width: 1240px; }
+  #conteudo { padding-bottom: 60px; } #topo, #conteudo { width: 100%; max-width: 1240px; } .recolhido #topo, .recolhido #conteudo { max-width: 1760px; }
   .quadros { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; } .quadros.tres { grid-template-columns: repeat(3, minmax(0, 1fr)); } .quadro { padding: 18px 20px; } .quadro h2 { font-size: 14.5px; }
   .lado { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; } .coluna { grid-template-columns: 1fr; justify-items: start; } .faisca { height: 34px; }
   .duas.dois-tercos { grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr); } .duas.um-terco { grid-template-columns: minmax(0, 1fr) minmax(0, 2.1fr); }

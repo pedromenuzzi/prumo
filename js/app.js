@@ -20,7 +20,9 @@ const DONA = { ativo: 'posicoes', metodos: 'ajustes' };
 const $ = id => document.getElementById(id);
 const rota = () => { const [nome, ...params] = location.hash.replace(/^#\/?/, '').split('/'); return { nome: TELAS[nome] ? nome : 'painel', params }; };
 const valor = (x, p) => (typeof x === 'function' ? x(p) : x);
-let anterior = null, ocupado = false;
+let anterior = null, ocupado = false, recolhido = localStorage.getItem('prumo-menu') === 'recolhido';
+// Escolha de cada aparelho: não entra no backup nem na sincronia.
+acoes.recolherMenu = () => { recolhido = !recolhido; localStorage.setItem('prumo-menu', recolhido ? 'recolhido' : 'aberto'); desenhar(); $('lateral').querySelector('.recolher').focus({ preventScroll: true }); };
 
 function desenhar() {
   const { nome, params } = rota(), tela = TELAS[nome], mudou = anterior !== location.hash, conteudo = $('conteudo');
@@ -29,7 +31,9 @@ function desenhar() {
   const titulo = valor(tela.titulo, params), voltar = valor(tela.voltar, params), dona = DONA[nome] ?? nome;
   document.title = nome === 'painel' ? 'Prumo' : `${titulo} · Prumo`;
   $('topo').innerHTML = html`${voltar ? html`<a class="redondo" href="${voltar}" aria-label="Voltar">${icone('voltar')}</a>` : ''}<h1 tabindex="-1">${titulo}</h1><button class="redondo" data-acao="atualizar" aria-label="Atualizar cotações" title="Atualizar cotações" aria-busy="${String(ocupado)}">${icone('girar')}</button><button class="redondo primario" data-acao="novo" aria-label="Registrar" title="Registrar">${icone('soma')}</button>`;
-  $('lateral').innerHTML = html`<div class="marca"><img src="icones/icone-192.png" alt="">Prumo</div>${NAV.map(([r, t, i]) => html`<a class="nav" href="#/${r}" ${r === dona ? html`aria-current="page"` : ''}>${icone(i ?? r)}${t}</a>`)}<p class="rodape">${navigator.onLine ? 'Dados salvos neste aparelho' : 'Sem internet. Seus dados continuam aqui.'}</p>`;
+  const acaoMenu = recolhido ? 'Abrir menu' : 'Recolher menu', rede = navigator.onLine ? '' : 'Sem internet. Seus dados continuam aqui.';
+  $('app').classList.toggle('recolhido', recolhido);
+  $('lateral').innerHTML = html`<div class="marca"><img src="icones/icone-192.png" alt=""><span class="rot">Prumo</span><button class="recolher" data-acao="recolherMenu" aria-expanded="${String(!recolhido)}" aria-controls="lateral" aria-label="${acaoMenu}" title="${acaoMenu}">${icone('menu')}</button></div>${NAV.map(([r, t, i]) => html`<a class="nav" href="#/${r}" ${recolhido ? html`title="${t}"` : ''} ${r === dona ? html`aria-current="page"` : ''}>${icone(i ?? r)}<span class="rot">${t}</span></a>`)}<p class="rodape" title="${rede}">${rede && recolhido ? icone('alerta') : ''}<span class="rot">${rede || 'Dados salvos neste aparelho'}</span></p>`;
   const naAba = ['operacoes', 'importar'].includes(dona) ? 'ajustes' : dona;
   $('abas').innerHTML = html`${[...NAV.slice(0, 4), ['ajustes', 'Mais', 'mais']].map(([r, t, i]) => html`<a href="#/${r}" ${r === naAba ? html`aria-current="page"` : ''}>${icone(i ?? r)}${t}</a>`)}`;
   try { conteudo.innerHTML = html`${demo() ? html`<div class="demo" style="margin-bottom:14px"><span>Demonstração: ativos, preços e valores fictícios</span><button data-acao="sairDemo">Usar meus dados</button></div>` : ''}${tela.montar(params)}`; }

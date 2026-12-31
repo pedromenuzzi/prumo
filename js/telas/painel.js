@@ -6,7 +6,7 @@ import { composicaoEm, ultimaSessao } from '../motor/rentabilidade.js';
 import { somarDias, somarMeses, inicioDoMes, diasEntre, diaDaSemana, fimDoMes, meses } from '../datas.js';
 import { grafico, tabelaDoGrafico, pizza, faisca } from '../graficos.js';
 import { avisoDoBanco } from './importar.js';
-import { filtros, barras, boasVindas, nadaNoFiltro, alertasDaCarteira, semQuem, textoAtualizacao, quadro, pilula, segmentos } from './comum.js';
+import { filtros, barras, boasVindas, nadaNoFiltro, alertasDaCarteira, ressalva, listar, textoAtualizacao, quadro, pilula, segmentos } from './comum.js';
 
 export const titulo = 'Painel';
 const DIM = [['classe', 'Classe'], ['ativo', 'Ativo'], ['setor', 'Setor'], ['pais', 'País'], ['moeda', 'Moeda']], FATIAS = 7;
@@ -45,7 +45,7 @@ function rentabilidade(v) {
     const c = curva(v, p), m = c?.valor ?? null, dinheiro = m == null ? c?.r.mwr.valor ?? null : null, x = m ?? dinheiro;
     return html`<div class="coluna"><p>${nome}</p>${x == null ? html`<p>indisponível</p>` : pilula(x, { cheia: true })}${m == null ? '' : faisca(c.valores, m < 0 ? 'var(--perda)' : 'var(--ganho)')}</div>`;
   };
-  const cs = ['a1', 'inicio'].map(p => curva(v, p)).filter(Boolean), q = cs.map(c => c.parcial).filter(Boolean).at(-1), obs = q ? semQuem(q) : cs.some(c => c.valor == null && c.r.mwr.valor != null) ? 'ponderada pelo dinheiro' : '';
+  const cs = ['a1', 'inicio'].map(p => curva(v, p)).filter(Boolean), q = cs.map(c => c.parcial).filter(Boolean).at(-1), obs = q ? ressalva(q) : cs.some(c => c.valor == null && c.r.mwr.valor != null) ? 'ponderada pelo dinheiro' : '';
   return html`<article class="quadro"><h2><a href="#/rentabilidade" style="color:inherit;text-decoration:none">Rentabilidade</a></h2><div class="lado">${coluna('12 meses', 'a1')}${coluna('Total', 'inicio')}</div>${obs ? html`<p class="mini suave" style="margin-top:auto">${obs}</p>` : ''}</article>`;
 }
 
@@ -76,10 +76,10 @@ function evolucao(v) {
   const todos = meses(primeira, v.dia), ms = janela === 'a1' ? todos.slice(-13) : todos, ds = ms.map((m, i) => (i === ms.length - 1 ? v.dia : fimDoMes(`${m}-01`)));
   const c = ds.map(d => composicaoEm(v.estados, v.precos, d, d === v.dia)), ok = c.map(x => x.valido);
   if (ok.filter(Boolean).length < Math.min(2, ds.length)) return html`<p class="mini suave">O gráfico precisa dos preços antigos. <a href="#/ajustes/precos">Buscar ou importar histórico</a></p>`;
-  const de = fn => c.map((x, i) => (ok[i] ? fn(x) : null)), rot = ms.map(m => f.mesAno(m).replace('/20', '/')), semPreco = [...new Set(c.flatMap((x, i) => (ok[i] ? x.semPreco : [])))], mesesSem = ms.filter((_, i) => ok[i] && c[i].semPreco.length);
+  const de = fn => c.map((x, i) => (ok[i] ? fn(x) : null)), rot = ms.map(m => f.mesAno(m).replace('/20', '/')), semPreco = [...new Set(c.flatMap((x, i) => (ok[i] ? x.semPreco : [])))], mesesSem = ms.filter((_, i) => ok[i] && c[i].semPreco.length), antigos = [...new Set(c.flatMap((x, i) => (ok[i] ? x.antigos : [])))];
   const temPerda = c.some((x, i) => ok[i] && x.ganho < 0);
   return html`${grafico({ tipo: 'colunas', altura: matchMedia('(min-width: 960px)').matches ? 420 : 290, larguraRotulo: 48, rotulo: `Valor aplicado e ganho por mês, de ${f.mesAno(ms[0])} a ${f.mesAno(ms.at(-1))}`, eixo: rot, eixoCompleto: ds.map(f.data), series: [{ nome: 'Valor aplicado', cor: 'var(--s1)', valores: de(x => Math.max(0, Math.min(x.custo, x.custo + x.ganho))) }, { nome: 'Ganho', cor: 'var(--lucro)', valores: de(x => Math.max(0, x.ganho)) }, ...(temPerda ? [{ nome: 'Perda', cor: 'var(--perda)', vazado: true, valores: de(x => Math.max(0, -x.ganho)) }] : [])],
       detalhe: i => (ok[i] ? [['transparent', 'patrimônio', c[i].custo + c[i].ganho], ['var(--s1)', 'aplicado', c[i].custo], [c[i].ganho < 0 ? 'var(--perda)' : 'var(--lucro)', c[i].ganho < 0 ? 'perda' : 'ganho', c[i].ganho]] : []), formato: x => f.moeda(x), formatoEixo: f.compacto, vazio: 'Faltam preços desta data' })}
-    ${semPreco.length ? html`<p class="mini suave" style="margin-top:8px">${semPreco.map(nomeDe).join(', ')} não ${semPreco.length > 1 ? 'têm' : 'tem'} preço antigo e ${semPreco.length > 1 ? 'entram' : 'entra'} pelo custo, sem ganho, em ${mesesSem.map(m => f.mesAno(m).replace('/20', '/')).join(', ')}.</p>` : ''}${v.caixa.itens.length ? html`<p class="mini suave" style="margin-top:8px">O caixa não entra neste gráfico.</p>` : ''}
+    ${semPreco.length ? html`<p class="mini suave" style="margin-top:8px">${semPreco.map(nomeDe).join(', ')} não ${semPreco.length > 1 ? 'têm' : 'tem'} preço antigo e ${semPreco.length > 1 ? 'entram' : 'entra'} pelo custo, sem ganho, em ${mesesSem.map(m => f.mesAno(m).replace('/20', '/')).join(', ')}.</p>` : ''}${antigos.length ? html`<p class="mini suave" style="margin-top:8px">Sem o preço de ${listar(antigos)} no fim do mês, vale o último preço real.</p>` : ''}${v.caixa.itens.length ? html`<p class="mini suave" style="margin-top:8px">O caixa não entra neste gráfico.</p>` : ''}
     ${tabelaDoGrafico(['Mês', 'Patrimônio', 'Aplicado', 'Ganho ou perda'], ds.map((d, i) => [f.data(d), ...(ok[i] ? [f.moeda(c[i].custo + c[i].ganho), f.moeda(c[i].custo), sinal(c[i].ganho)] : ['—', f.moeda(c[i].custo), '—'])]).reverse())}`;
 }

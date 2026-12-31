@@ -33,7 +33,7 @@ test('curva acumulada termina no mesmo número do período inteiro', () => {
   assert.equal(acumulada(per, [tudo.inicio, '2025-01-31', '2025-05-30'], '2025-12-30').at(-1), null); // sem fechamento, sem número
 });
 test('patrimônio por mês: ativo sem preço entra pelo custo e é nomeado', () => {
-  const m = montar({ operacoes: [compra('B3:AAAA3', '2025-01-02', 100, 10), compra('B3:FFFF11', '2025-01-02', 2, 100)], series: { 'B3:AAAA3': serie({ '2025-01-31': 12 }) } });
+  const m = montar({ operacoes: [compra('B3:AAAA3', '2025-01-02', 100, 10), compra('B3:FFFF11', '2024-12-02', 2, 100)], series: { 'B3:AAAA3': serie({ '2025-01-31': 12 }) } });
   const c = composicaoEm(m.estados, m.precos, '2025-01-31');
   assert.deepEqual([c.custo, c.ganho, c.semPreco, c.valido], [1200, 200, ['B3:FFFF11'], true]);
   assert.equal(composicaoEm(m.estados, m.precos, '2025-06-30').valido, false);

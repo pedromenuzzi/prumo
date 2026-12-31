@@ -11,14 +11,17 @@ import { saldoPorMoeda } from './caixa.js';
 
 const ZERO = 1e-8;
 
-export function perimetroDeTitulos(estados, precos, hoje) {
+/** Quantos dias um preço real ainda serve quando não há fechamento do dia. Só entra em contas marcadas como aproximadas. */
+export const FOLGA = 45;
+
+export function perimetroDeTitulos(estados, precos, hoje, folga) {
   const ids = new Set(estados.map(e => e.id));
   const fluxos = [];
   for (const e of estados) for (const x of e.fluxos) fluxos.push(x);
   return {
     // Uma troca de código dentro do próprio conjunto entra e sai pelo mesmo valor e se anula na soma do dia.
     fluxos: fluxos.map(x => ({ data: x.data, valor: x.brl })), estados, ids,
-    valorEm: data => avaliar(estados, precos, data),
+    valorEm: data => avaliar(estados, precos, data, false, folga),
     valorAtual: () => avaliar(estados, precos, hoje, true)
   };
 }
@@ -43,12 +46,12 @@ export function perimetroComCaixa(estados, precos, hoje, lancamentos) {
   };
 }
 
-function avaliar(estados, precos, data, atual = false) {
+function avaliar(estados, precos, data, atual = false, folga) {
   let valor = 0; const faltando = [];
   for (const e of estados) {
     const { q } = situacaoEm(e, data);
     if (Math.abs(q) < ZERO) continue;
-    const p = atual ? precos.atual(e.id, data) : precos.em(e.id, data);
+    const p = atual ? precos.atual(e.id, data) : precos.em(e.id, data, folga);
     const fx = atual ? precos.cambioAtual(e.ativo.moeda, data) : precos.cambio(e.ativo.moeda, data);
     if (!p) faltando.push({ id: e.id, data });
     else if (!fx) faltando.push({ id: `FX:${e.ativo.moeda}`, data });
@@ -101,20 +104,42 @@ export function periodo(per, S, E, hoje) {
  * O mesmo período sem os ativos que não têm fechamentos. Nada é estimado: muda o conjunto, e a tela diz quem ficou de fora.
  * Devolve null se falta câmbio ou se quem falta chegou a mais de `limite` do custo da carteira: aí o resto não a representa.
  */
-export function semOsQueFaltam({ estados, precos, hoje, trocas = [] }, S, E, faltando, limite = 0.5) {
+export function semOsQueFaltam({ estados, precos, hoje, trocas = [], folga }, S, E, faltando, limite = 0.5) {
   const fora = new Set(faltando.map(x => x.id));
   if (!fora.size || [...fora].some(id => id.startsWith('FX:'))) return null;
   // A troca de código liga dois ativos: tirar só um deles criaria um aporte que não existiu.
   for (let mudou = true; mudou;) { mudou = false; for (const [a, b] of trocas) if (fora.has(a) !== fora.has(b)) { fora.add(a).add(b); mudou = true; } }
-  const dentro = estados.filter(e => !fora.has(e.id)), todo = perimetroDeTitulos(estados, precos, hoje), r = dentro.length ? periodo(perimetroDeTitulos(dentro, precos, hoje), S, E, hoje) : null;
+  const dentro = estados.filter(e => !fora.has(e.id)), r = dentro.length ? periodo(perimetroDeTitulos(dentro, precos, hoje, folga), S, E, hoje) : null;
   if (r?.twr.valor == null) return null;
-  const inicio = S ?? r.inicio; let parte = 0;
-  for (const d of new Set([inicio, E, ...todo.fluxos.map(x => x.data).filter(d => d > inicio && d <= E)])) {
+  const parte = pesoNoCusto(estados, fora, S ?? r.inicio, E);
+  return parte > limite ? null : { ...r, fora: estados.filter(e => fora.has(e.id)).map(e => e.id), parte, estados: dentro };
+}
+
+/** A maior fatia do custo da carteira que estes ativos chegaram a ter no período. */
+function pesoNoCusto(estados, fora, inicio, E) {
+  let parte = 0;
+  for (const d of new Set([inicio, E, ...estados.flatMap(e => e.fluxos.map(x => x.data)).filter(d => d > inicio && d <= E)])) {
     let total = 0, deFora = 0;
     for (const e of estados) { const c = Math.abs(situacaoEm(e, d).custoBRL); total += c; if (fora.has(e.id)) deFora += c; }
     if (total > ZERO) parte = Math.max(parte, deFora / total);
   }
-  return parte > limite ? null : { ...r, fora: estados.filter(e => fora.has(e.id)).map(e => e.id), parte, estados: dentro };
+  return parte;
+}
+
+/**
+ * O mesmo período quando faltam fechamentos. Primeiro usa o último preço real de até FOLGA dias antes (`antigos` diz de quem);
+ * quem nem isso tem fica de fora. Se os preços antigos pesariam mais que `limite`, valem só os ativos com fechamento.
+ */
+export function comUltimoPreco(dados, S, E, faltando, limite = 0.5) {
+  const { estados, precos, hoje } = dados, ids = new Set(faltando.map(x => x.id));
+  if (![...ids].some(id => id.startsWith('FX:'))) {
+    const r = periodo(perimetroDeTitulos(estados, precos, hoje, FOLGA), S, E, hoje);
+    const q = !r ? null : r.twr.valor != null && r.resultado != null ? { ...r, fora: [], parte: 0, estados } : semOsQueFaltam({ ...dados, folga: FOLGA }, S, E, [...r.twr.faltando, ...r.mwr.faltando], limite);
+    const antigos = q ? [...ids].filter(id => !q.fora.includes(id)) : [], peso = antigos.length ? pesoNoCusto(estados, new Set(antigos), S ?? q.inicio, E) : 0;
+    if (antigos.length && peso <= limite) return { ...q, antigos, peso, folga: FOLGA };
+  }
+  const q = semOsQueFaltam(dados, S, E, faltando, limite);
+  return q && { ...q, antigos: [] };
 }
 
 /** Retorno acumulado, ponderado pelo tempo, em cada data da lista (a primeira é a base, 0%). Encadeia trecho a trecho. */
@@ -128,17 +153,20 @@ export function acumulada(per, datas, hoje) {
   return saida;
 }
 
-/** Quanto foi aplicado e quanto isso vale a mais ou a menos numa data. Ativo sem fechamento entra pelo custo, sem ganho, e é nomeado. */
+/**
+ * Quanto foi aplicado e quanto isso vale a mais ou a menos numa data. Sem fechamento do dia, vale o último preço real de até FOLGA dias;
+ * sem nem isso, o ativo entra pelo custo, sem ganho. Os dois casos são nomeados.
+ */
 export function composicaoEm(estados, precos, data, atual = false) {
-  let custo = 0, ganho = 0, custoSemPreco = 0; const semPreco = [];
+  let custo = 0, ganho = 0, custoSemPreco = 0; const semPreco = [], antigos = [];
   for (const e of estados) {
     const x = situacaoEm(e, data); if (Math.abs(x.q) < ZERO) continue;
-    const p = atual ? precos.atual(e.id, data) : precos.em(e.id, data), fx = atual ? precos.cambioAtual(e.ativo.moeda, data) : precos.cambio(e.ativo.moeda, data);
+    const doDia = atual ? precos.atual(e.id, data) : precos.em(e.id, data), p = doDia ?? (atual ? null : precos.em(e.id, data, FOLGA)), fx = atual ? precos.cambioAtual(e.ativo.moeda, data) : precos.cambio(e.ativo.moeda, data);
     if (!Number.isFinite(x.custoBRL)) { semPreco.push(e.id); continue; }
     custo += x.custoBRL;
-    if (p && fx) ganho += x.q * p.valor * fx.valor - x.custoBRL; else { semPreco.push(e.id); custoSemPreco += Math.abs(x.custoBRL); }
+    if (p && fx) { ganho += x.q * p.valor * fx.valor - x.custoBRL; if (!doDia) antigos.push(e.id); } else { semPreco.push(e.id); custoSemPreco += Math.abs(x.custoBRL); }
   }
-  return { custo, ganho, semPreco, valido: !semPreco.length || custoSemPreco <= custo / 2 };
+  return { custo, ganho, semPreco, antigos, valido: !semPreco.length || custoSemPreco <= custo / 2 };
 }
 
 function ponderadaPeloTempo(per, S, E, dias, vIni, vFim) {
