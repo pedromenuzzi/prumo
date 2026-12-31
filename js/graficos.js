@@ -1,6 +1,6 @@
 // Gráficos em SVG desenhados na largura real do cartão, com leitura por toque, mouse e teclado.
 import { html } from './ui.js';
-import { animar, porAnimar, esquecer } from './animacao.js';
+import { animar, porAnimar, esquecer, parado } from './animacao.js';
 
 const NS = 'http://www.w3.org/2000/svg', espera = new Map(); let n = 0;
 const s = (tag, at = {}, ...filhos) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(at)) if (v != null) e.setAttribute(k, v); e.append(...filhos.filter(x => x != null)); return e; };
@@ -85,7 +85,7 @@ function desenhar(el, g) {
       grupo.append(s('path', { class: 'traco', pathLength: 1, d, fill: 'none', stroke: serie.cor, 'stroke-width': 2.25, 'stroke-linejoin': 'round', 'stroke-linecap': 'round', ...(nova ? {} : { 'vector-effect': 'non-scaling-stroke' }) }));
       svg.append(grupo);
       // A escala mudou com a entrada ou a saída de outra série: a linha que já estava desliza até o novo lugar.
-      const e = g.escalaAntes; if (!nova && e && (e.a !== a || e.b !== b) && !matchMedia('(prefers-reduced-motion: reduce)').matches) { const f = (b - a) / (e.b - e.a), y0 = 10 + (base - 10) * (1 - (a - e.a) / (e.b - e.a)); grupo.animate([{ transform: `translateY(${(y0 - base * f).toFixed(2)}px) scaleY(${f.toFixed(4)})` }, { transform: 'none' }], { duration: 520, easing: 'cubic-bezier(.22,.8,.24,1)' }); }
+      const e = g.escalaAntes; if (!nova && e && (e.a !== a || e.b !== b) && !parado()) { const f = (b - a) / (e.b - e.a), y0 = 10 + (base - 10) * (1 - (a - e.a) / (e.b - e.a)); grupo.animate([{ transform: `translateY(${(y0 - base * f).toFixed(2)}px) scaleY(${f.toFixed(4)})` }, { transform: 'none' }], { duration: 520, easing: 'cubic-bezier(.22,.8,.24,1)' }); }
       if (ultimo != null) svg.append(s('circle', { class: `ponta${nova}`, cx: x(ultimo), cy: y(serie.valores[ultimo]), r: 4, fill: serie.cor, stroke: 'var(--cartao)', 'stroke-width': 2 }));
     }
     for (const m of g.marcas ?? []) { const v = g.series[0].valores[m.i]; if (v != null) svg.append(s('circle', { class: `ponta marca${g.novas?.size ? ' nova' : ''}`, cx: x(m.i), cy: y(v), r: 4, fill: 'var(--cartao)', stroke: m.cor, 'stroke-width': 2 })); }
@@ -116,7 +116,12 @@ function desenhar(el, g) {
     const w = dica.offsetWidth; dica.style.left = `${Math.max(0, Math.min(L - w, px > L / 2 ? px - w - 12 : px + 12))}px`;
   };
   const doPonteiro = e => { const px = e.clientX - svg.getBoundingClientRect().left; mostrar(Math.max(0, Math.min(k - 1, linhas ? Math.round((px - esq - 5) / (larg - 5) * (k - 1)) : Math.floor((px - esq) / (larg / k))))); };
-  el.onpointermove = el.onpointerdown = doPonteiro;
+  // No toque: um toque ou um arraste para o lado mostra o valor; rolar a página não acende nada.
+  let em = null;
+  el.onpointerdown = e => { if (e.pointerType === 'mouse') doPonteiro(e); else em = { x: e.clientX, y: e.clientY, i: atual }; };
+  el.onpointermove = e => { if (e.pointerType === 'mouse' || (em && Math.abs(e.clientX - em.x) > 5)) { doPonteiro(e); if (em) em.arrastou = true; } };
+  el.onpointerup = e => { if (e.pointerType === 'mouse' || !em) return; if (!em.arrastou) { doPonteiro(e); if (atual === em.i && !g.aoEscolher) mostrar(null); } em = null; };
+  el.onpointercancel = () => { em = null; mostrar(null); };
   if (g.aoEscolher) { el.style.cursor = 'pointer'; el.onclick = () => { if (atual != null) g.aoEscolher(atual); }; }
   el.onpointerleave = e => { if (e.pointerType === 'mouse') mostrar(null); };
   el.onblur = () => mostrar(null);

@@ -6,7 +6,7 @@ import { ultimaSessao } from '../motor/rentabilidade.js';
 import { CLASSES, grupoDe } from '../motor/alocacao.js';
 import { completarLogos } from '../atualizar.js';
 import { diferencaDasRentabilidades } from './metodos.js';
-import { filtros, boasVindas, nadaNoFiltro, alertasDaCarteira, seloFrescor, textoAtualizacao, pilula, segmentos, quadro, botaoAjuda, marcaDe, itemDica, origemDaCotacao } from './comum.js';
+import { filtros, boasVindas, nadaNoFiltro, alertasDaCarteira, seloFrescor, textoAtualizacao, pilula, segmentos, quadro, botaoAjuda, marcaDe, itemDica, origemDaCotacao, conviteToque } from './comum.js';
 
 export const titulo = 'Posições';
 let ordem = { campo: 'valorBRL', dir: -1 }, em = 'pct'; const fechados = new Set();
@@ -28,9 +28,9 @@ export function montar() {
   for (const p of ps) grupos.get(grupoDe(p.ativo.classe)).push(p);
   const total = l => l.reduce((s, p) => s + (p.valorBRL ?? 0), 0), maior = Math.max(...ps.map(p => p.parte ?? 0));
   return html`<div class="pilha">${filtros({ periodo: false })}${alertasDaCarteira(v)}
-    ${!ps.length ? (v.filtrado ? nadaNoFiltro() : html`<div class="cartao vazio"><p>Você não tem posições abertas.</p></div>`) : html`${resumo(v)}${conviteLogos(ps)}
+    ${!ps.length ? (v.filtrado ? nadaNoFiltro() : html`<div class="cartao vazio"><p>Você não tem posições abertas.</p></div>`) : html`${resumo(v)}
       <div class="linha entre"><h2 class="cresce so-mesa titulo-lista">Meus ativos <small>${ps.length}</small></h2>
-      <label class="filtros so-celular" style="margin:0;padding:0"><span class="so-leitor">Ordenar por</span><select data-acao="ordenarLista">${COLUNAS.map(([k, t]) => html`<option value="${k}" ${k === ordem.campo ? html`selected` : ''}>${t}</option>`)}</select></label>${segmentos('verEm', em, [['pct', '%'], ['valor', 'R$']], 'Mostrar variação e rentabilidade em')}</div>
+      <label class="filtros so-celular" style="margin:0;padding:0"><span class="so-leitor">Ordenar por</span><select data-acao="ordenarLista">${COLUNAS.map(([k, t]) => html`<option value="${k}" ${k === ordem.campo ? html`selected` : ''}>${t}</option>`)}</select></label>${segmentos('verEm', em, [['pct', '%'], ['valor', 'R$']], 'Mostrar variação e rentabilidade em')}</div><div class="so-celular">${conviteToque()}</div>
       ${[...grupos].sort((a, b) => total(b[1]) - total(a[1])).map(([g, l]) => grupo(g, l, v, maior))}`}
     ${zeradas.length ? html`<details class="cartao"><summary>Posições encerradas <small>${zeradas.length}</small></summary><div class="rolagem"><table class="posicoes"><thead><tr><th scope="col">Ativo</th><th scope="col" class="d">Resultado das vendas</th><th scope="col" class="d">Proventos recebidos</th></tr></thead><tbody>${zeradas.map(e => html`<tr data-ir="#/ativo/${e.id}"><td><div class="linha">${marcaDe(e.ativo)}<a class="papel" href="#/ativo/${e.id}">${e.ativo.ticker}</a></div></td><td class="d ${cls(e.realizadoBRL)}">${reais(e.realizadoBRL)}</td><td class="d">${f.moeda(e.proventosBRL)}</td></tr>`)}</tbody></table></div></details>` : ''}
     <details class="cartao"><summary>O que cada número diz</summary>${diferencaDasRentabilidades()}<p class="mini suave" style="margin-top:10px"><a href="#/metodos">Como calculamos tudo</a></p></details>
@@ -52,8 +52,6 @@ function resumo(v) {
       <dl><div><dt class="ganho">${ganham} no lucro</dt><dd class="perda">${perdem} no prejuízo</dd></div></dl></article>
     ${doDia.length > 1 ? html`<article class="quadro"><h2>${s.sessao === v.dia ? 'Hoje' : `Em ${f.data(s.sessao).slice(0, 5)}`}</h2>${botaoAjuda('Último pregão', 'A maior alta e a maior queda do dia entre os seus ativos, contra o fechamento anterior.')}<div class="par-ativos">${lado('Maior alta', doDia[0].p, doDia[0].x, efeito(doDia[0]))}${lado('Maior queda', doDia.at(-1).p, doDia.at(-1).x, efeito(doDia.at(-1)))}</div></article>` : ''}</section>`;
 }
-/** Os logos vêm da brapi, que passa a saber os códigos. Por isso o app pergunta antes. */
-const conviteLogos = ps => (demo() || preferencias().logos != null || !ps.some(p => p.ativo.mercado === 'B3') ? '' : html`<div class="cartao convite"><p><b>Mostrar os logos das empresas?</b> Eles vêm da brapi.dev, que recebe os códigos dos seus ativos da B3. Quantidades e valores não saem daqui.</p><div class="linha"><button class="botao pequeno primario" data-acao="logos" data-v="sim">Mostrar logos</button><button class="botao pequeno" data-acao="logos" data-v="nao">Agora não</button></div></div>`);
 
 /* ---------- Lista ---------- */
 /** Variação do preço na moeda do ativo, ou o quanto ela vale em dinheiro. A dica mostra o outro lado. */

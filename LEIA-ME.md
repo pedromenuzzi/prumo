@@ -60,7 +60,8 @@ Lançamentos que já existem aparecem como "possível duplicidade" e ficam desma
 | Proventos anunciados de ações e units | página pública da B3, copiada para `dados/proventos` por uma rotina diária no GitHub | não | nada sobre a sua carteira: o arquivo traz todas as empresas |
 | Desdobramentos e proventos mais antigos de PETR4, VALE3, ITUB4 e MGLU3 | brapi.dev | não | nada sobre a sua carteira: pede sempre os quatro |
 | Proventos anunciados de FIIs, ETFs e BDRs | brapi.dev, plano pago | opcional | códigos dos seus ativos |
-| Logos das empresas | brapi.dev, só depois da sua autorização | não | códigos dos seus ativos da B3 |
+| Logos das empresas da B3 | brapi.dev; dá para desligar em Ajustes › Fontes | não | códigos dos seus ativos da B3 |
+| Logos dos ativos do exterior | Twelve Data | a mesma chave | códigos dos seus ativos do exterior |
 | CDI e IPCA | [Banco Central](https://api.bcb.gov.br) | não | data da sua primeira operação |
 | Ibovespa, small caps, dividendos e S&P 500 | preço dos ETFs BOVA11, SMAL11, DIVO11 e IVVB11 | não | nada |
 | Tesouro Direto | lista oficial do [Tesouro Nacional](https://www.tesourotransparente.gov.br/ckan/dataset/taxas-dos-titulos-ofertados-pelo-tesouro-direto), copiada para este repositório | não | só os anos consultados |

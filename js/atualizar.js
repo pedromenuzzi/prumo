@@ -11,7 +11,7 @@ import { REFERENCIAS } from './motor/indices.js';
 import { precosDoAno } from './fontes/tesouro.js';
 import { anunciadosNaB3 } from './fontes/proventos.js';
 import { anosQueFaltam } from './motor/tesouro.js';
-import { baixarLogo } from './fontes/logos.js';
+import { baixarLogo, baixarFoto } from './fontes/logos.js';
 
 export const chaves = () => estado.meta.chaves ?? {};
 const recente = (iso, minutos) => iso && Date.now() - new Date(iso) < minutos * 60000;
@@ -21,14 +21,20 @@ const primeiraData = id => [...lista('operacao'), ...lista('evento').filter(e =>
 
 let emCurso = null;
 /** `manual` ignora o intervalo mínimo entre consultas. Chamadas simultâneas aproveitam a mesma busca. */
-export function atualizar(opcoes = {}) { return (emCurso ??= executar(opcoes).finally(() => { emCurso = null; })); }
+export function atualizar(opcoes = {}) {
+  // Uma busca já em curso pode ter começado antes de um backup chegar: nesse caso, busca de novo para os ativos novos.
+  if (emCurso) return emCurso.then(r => (opcoes.manual && semPreco() ? atualizar(opcoes) : r));
+  return (emCurso = executar(opcoes).finally(() => { emCurso = null; }));
+}
+const semPreco = () => posicoesAtuais().some(e => Math.abs(e.q) > 1e-8 && e.ativo.mercado === 'B3' && !estado.cotacoes.has(e.ativo.id));
 
 async function executar({ manual = false } = {}) {
   if (demo()) return { falhas: [], demo: true };
-  if (!manual && recente(estado.meta.atualizacao?.em, 30)) return null;
   const falhas = [], cotacoes = {}, series = {}, meta = {};
   const falhou = (id, e) => falhas.push({ id, texto: e.message });
   const naCarteira = posicoesAtuais().filter(e => Math.abs(e.q) > 1e-8).map(e => e.ativo), daB3 = naCarteira.filter(a => a.mercado === 'B3'), deFora = naCarteira.filter(a => a.mercado !== 'B3' && a.mercado !== 'TD');
+  // Ativo que acabou de chegar, por backup ou sincronia, não espera a meia hora: ele ainda não tem preço nenhum.
+  if (!manual && recente(estado.meta.atualizacao?.em, semPreco() ? 1 : 30)) return null;
   const { brapi: token, td: chaveTd } = chaves(), instante = new Date();
 
   const tarefas = [];
@@ -85,12 +91,22 @@ async function executar({ manual = false } = {}) {
   completarLogos().catch(e => console.warn('Logos:', e.message));
   return { falhas };
 }
-/** Baixa os logos que faltam, se você autorizou. Quem não tem logo volta a ser procurado depois de um mês. */
-export async function completarLogos() {
-  if (demo() || preferencias().logos !== true || !navigator.onLine) return;
-  const tem = estado.meta.logos ?? {}, faltam = lista('ativo').filter(a => a.mercado === 'B3' && !tem[a.ticker]?.img && !(tem[a.ticker]?.em > somarDias(hoje(), -30))).map(a => a.ticker), novos = {};
-  for (let i = 0; i < faltam.length; i += 6) await Promise.all(faltam.slice(i, i + 6).map(async t => { try { novos[t] = { img: await baixarLogo(t), em: hoje() }; } catch (e) { console.warn(e.message); } }));
-  if (Object.keys(novos).length) await gravarMercado({ meta: { logos: { ...estado.meta.logos, ...novos } } });
+/** Baixa os logos que faltam, a não ser que você os tenha desligado. Quem não tem logo volta a ser procurado depois de um mês. */
+let buscandoLogos = null;
+export function completarLogos() { return (buscandoLogos ??= executarLogos().finally(() => { buscandoLogos = null; })); }
+async function executarLogos() {
+  const ligados = () => !demo() && preferencias().logos !== false && navigator.onLine; if (!ligados()) return;
+  const falta = a => { const t = estado.meta.logos?.[a.ticker]; return !t?.img && !(t?.em > somarDias(hoje(), -30)); }, guardar = novos => gravarMercado({ meta: { logos: { ...estado.meta.logos, ...novos } } });
+  const daB3 = lista('ativo').filter(a => a.mercado === 'B3' && falta(a)).map(a => a.ticker), novos = {};
+  for (let i = 0; i < daB3.length; i += 6) await Promise.all(daB3.slice(i, i + 6).map(async t => { try { novos[t] = { img: await baixarLogo(t), em: hoje() }; } catch (e) { console.warn(e.message); } }));
+  if (Object.keys(novos).length) await guardar(novos);
+  // Exterior: usa a mesma chave das cotações, no ritmo permitido e só depois delas.
+  await completando; const { td: chaveTd } = chaves(); if (!chaveTd) return;
+  for (const a of posicoesAtuais().filter(e => Math.abs(e.q) > 1e-8).map(e => e.ativo).filter(a => !['B3', 'TD'].includes(a.mercado) && falta(a))) {
+    await td.esperarVaga(); if (!ligados() || chaves().td !== chaveTd) return;
+    try { const url = await td.logo(a, chaveTd); await guardar({ [a.ticker]: { img: url ? await baixarFoto(url) : null, em: hoje() } }); }
+    catch (e) { console.warn(`Logo de ${a.ticker}:`, e.message); if (![403, 404].includes(e.codigo)) return; await guardar({ [a.ticker]: { img: null, em: hoje() } }); }
+  }
 }
 /** Completa sozinho o histórico dos ativos do exterior, inclusive os já vendidos. Cada um é tentado uma vez por dia. */
 let completando = null;

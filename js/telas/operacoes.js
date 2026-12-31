@@ -21,7 +21,7 @@ export function montar() {
   const lotes = lotesDeImportacao(), abas = [['negocios', 'Compras e vendas'], ['eventos', 'Eventos'], ['caixa', 'Caixa'], ...(lotes.length ? [['lotes', 'Importações']] : [])];
   if (!abas.some(([k]) => k === aba)) aba = 'negocios';
   return html`<div class="pilha">${aba === 'negocios' ? filtros({ periodo: false }) : ''}
-    <div class="linha entre"><div class="segmentos" role="group" aria-label="Lista">${abas.map(([k, t]) => html`<button data-acao="abaOperacoes" data-v="${k}" aria-pressed="${String(k === aba)}">${t}</button>`)}</div><a class="botao pequeno" href="#/importar">Importar</a></div>
+    <div class="linha entre"><div class="segmentos" role="group" aria-label="Lista">${abas.map(([k, t]) => html`<button data-acao="abaOperacoes" data-v="${k}" aria-pressed="${String(k === aba)}">${t}</button>`)}</div><a class="botao pequeno so-mesa" href="#/importar">Importar</a></div>
     ${{ negocios, eventos, caixa, lotes: () => telaLotes(lotes) }[aba]()}</div>`;
 }
 function negocios() {

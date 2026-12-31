@@ -21,14 +21,14 @@ export function montar() {
   if (!v.estados.length) return html`<div class="pilha">${filtros({ periodo: false })}${nadaNoFiltro()}</div>`;
   const p = calcularPeriodo(v, filtro.periodo);
   return html`<div class="pilha">${filtros({ periodo: false })}${alertasDaCarteira(v)}
-    <section class="quadros tres" aria-label="Rentabilidade por período">${[['inicio', 'Desde o início'], ['a1', 'Últimos 12 meses'], ['mes', 'Este mês']].map(([k, t]) => contraCDI(v, k, t))}</section>
+    <section class="quadros tres" aria-label="Rentabilidade por período">${[['inicio', 'Desde o início'], ['a1', '12 meses'], ['mes', 'Este mês']].map(([k, t]) => contraCDI(v, k, t))}</section>
     ${comparada(v)}${porMes(v)}
     <details class="cartao" ${detalhes ? html`open` : ''}><summary data-acao="verDetalhes">Resultado em reais, por período e por ativo</summary><div class="pilha" style="margin-top:12px">${detalhes ? html`${porPeriodo(v)}${decomposicao(v, p)}${porAtivo(v)}` : ''}</div></details>
     <details class="cartao"><summary>Como calculamos</summary>${explicacaoDosMetodos()}</details></div>`;
 }
 function contraCDI(v, k, nome) {
   const c = curva(v, k), x = c?.valor ?? null, dinheiro = x == null ? c?.r.mwr.valor ?? null : null, cdi = c ? variacaoDoIndice(CDI, c.r.inicio, v.dia, v.precos) : null, dif = x != null && cdi != null ? x - cdi : null;
-  return quadro(nome, (x ?? dinheiro) != null ? pct(x ?? dinheiro) : 'Indisponível', { cor: x ?? dinheiro, itens: [['CDI no período', cdi == null ? '—' : pct(cdi)], ...(dif != null ? [[dif < 0 ? 'Abaixo do CDI' : 'Acima do CDI', `${f.numero(Math.abs(dif) * 100, 2, 2)} pontos`, dif]] : [])], obs: x != null && c.parcial ? ressalva(c.parcial) : dinheiro != null ? 'pelo dinheiro' : null });
+  return quadro(nome, (x ?? dinheiro) != null ? pct(x ?? dinheiro) : 'Indisponível', { cor: x ?? dinheiro, itens: [[html`CDI<span class="so-mesa"> no período</span>`, cdi == null ? '—' : pct(cdi)], ...(dif != null ? [[html`${dif < 0 ? 'Abaixo' : 'Acima'}<span class="so-mesa"> do CDI</span>`, html`${f.numero(Math.abs(dif) * 100, 2, 2)}<span class="so-mesa"> pontos</span>`, dif]] : [])], obs: x != null && c.parcial ? ressalva(c.parcial) : dinheiro != null ? 'pelo dinheiro' : null });
 }
 function comparada(v) {
   const c = curva(v, filtro.periodo), cab = html`<header><h2>Comparada com índices</h2>${segmentos('periodoRent', filtro.periodo, [['mes', 'Mês'], ['m3', '3 meses'], ['ano', 'Ano'], ['a1', '12 meses'], ['inicio', 'Início']], 'Período do gráfico')}</header>`;
@@ -46,7 +46,7 @@ function porMes(v) {
   const val = r => r?.twr.valor ?? r?.parcial?.twr.valor ?? null, fora = new Map(), antigos = new Set(), ate = d => (d < v.dia ? d : v.dia), anos = [...new Set(meses(primeira, v.dia).map(m => m.slice(0, 4)))].reverse();
   const linhas = anos.map(a => ({ ano: a, meses: f.NOMES_MES.map((_, i) => { const m = `${a}-${String(i + 1).padStart(2, '0')}`, ini = somarDias(`${m}-01`, -1); if (m > v.dia.slice(0, 7) || m < primeira.slice(0, 7)) return null; const r = entreDatas(v, ini, ate(fimDoMes(`${m}-01`))); if (r?.twr.valor == null && r?.parcial) { r.parcial.antigos.forEach(x => antigos.add(x)); if (r.parcial.fora.length) { const t = ressalva(r.parcial); fora.set(t, [...(fora.get(t) ?? []), m]); } } return val(r); }), noAno: val(entreDatas(v, `${+a - 1}-12-31`, ate(`${a}-12-31`))), total: val(entreDatas(v, null, ate(`${a}-12-31`))) }));
   if (!linhas.some(l => l.meses.some(x => x != null))) return '';
-  return html`<section class="cartao"><header><h2>Mês a mês</h2><p class="mini suave">por cotas; total desde o início</p></header>${tabelaAnual(linhas, x => f.pct(x), [['No ano', l => l.noAno], ['Total', l => l.total]], x => Math.min(1, Math.abs(x) / 0.1) * 30 + 7)}
+  return html`<section class="cartao"><header><h2>Mês a mês</h2><p class="mini suave">por cotas</p></header>${tabelaAnual('rent', linhas, x => f.pct(x), [['No ano', l => l.noAno], ['Desde o início', l => l.total, 'Total']], Object.assign(x => Math.min(1, Math.abs(x) / 0.1) * 30 + 7, { sinal: true }))}
     ${fora.size ? html`<p class="mini suave" style="margin-top:10px">${[...fora].map(([t, ms]) => `Conta ${t} em ${ms.map(m => f.mesAno(m).replace('/20', '/')).join(', ')}`).join('. ')}, por falta de preços antigos.</p>` : ''}${antigos.size ? html`<p class="mini suave" style="margin-top:10px">Nos meses sem preço do dia de ${listar([...antigos])}, vale o preço real mais próximo.</p>` : ''}</section>`;
 }
 function porPeriodo(v) {

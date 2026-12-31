@@ -7,7 +7,7 @@ export const html = (s, ...v) => new Seguro(s.reduce((t, x, i) => t + x + (i < v
 const P = {
   painel: 'M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-3H4zM14 4v3h6V4z', carteira: 'M4 7h16v12H4zM8 7V5h8v2M4 12h16', operacoes: 'M7 4v14m0 0-3-3m3 3 3-3M17 20V6m0 0-3 3m3-3 3 3', rentabilidade: 'M4 19h16M5 15l4-5 4 3 6-8M15 5h4v4',
   proventos: 'M12 3v18M16.5 7.5C16 6 14.300 5.500 12 5.500c-2.500 0-4.500 1-4.500 3s2 2.800 4.500 3.300 4.700 1.300 4.700 3.500-2.200 3.200-4.700 3.200-4.500-.8-5-2.500', mais: 'M4 7h16M4 12h16M4 17h16', importar: 'M12 4v11m0 0-4-4m4 4 4-4M5 20h14', ajustes: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4', metodos: 'M9.500 9a2.500 2.500 0 1 1 3.500 2.300c-.7.300-1 .9-1 1.700M12 16.500h.01M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z',
-  menu: 'M4 5h16v14H4zM9.500 5v14', soma: 'M12 5v14M5 12h14', girar: 'M20 11a8 8 0 1 0-2 6M20 5v6h-6', voltar: 'M15 5l-7 7 7 7', fechar: 'M6 6l12 12M18 6 6 18', info: 'M12 11v5M12 8h.01M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', alerta: 'M12 9v4M12 16.500h.01M10.500 4.500 3 18a1.700 1.700 0 0 0 1.500 2.500h15A1.700 1.700 0 0 0 21 18L13.500 4.500a1.700 1.700 0 0 0-3 0z', seta: 'M9 5l7 7-7 7', nuvem: 'M7 18a4 4 0 0 1-.5-8 6 6 0 0 1 11.500 1.500A3.300 3.300 0 0 1 17.500 18z', celular: 'M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2', editar: 'M5 19h3L19 8l-3-3L5 16z', disco: 'M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6', tomada: 'M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4'
+  menu: 'M4 5h16v14H4zM9.500 5v14', filtro: 'M4 6h16M7 12h10M10 18h4', soma: 'M12 5v14M5 12h14', girar: 'M20 11a8 8 0 1 0-2 6M20 5v6h-6', voltar: 'M15 5l-7 7 7 7', fechar: 'M6 6l12 12M18 6 6 18', info: 'M12 11v5M12 8h.01M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', alerta: 'M12 9v4M12 16.500h.01M10.500 4.500 3 18a1.700 1.700 0 0 0 1.500 2.500h15A1.700 1.700 0 0 0 21 18L13.500 4.500a1.700 1.700 0 0 0-3 0z', seta: 'M9 5l7 7-7 7', nuvem: 'M7 18a4 4 0 0 1-.5-8 6 6 0 0 1 11.500 1.500A3.300 3.300 0 0 1 17.500 18z', celular: 'M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2', editar: 'M5 19h3L19 8l-3-3L5 16z', disco: 'M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6', tomada: 'M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4'
 };
 export const icone = n => html`<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="${P[n]}"/></svg>`;
 
@@ -32,6 +32,20 @@ export function aviso(texto, { erro = false, acao, rotulo } = {}) {
 }
 
 /** Abre uma folha com formulário. aoSalvar(dados, form) pode lançar ErroDeCampo; devolver false mantém aberta. */
+/** No celular, a folha fecha puxando o cabeçalho para baixo. */
+function arrastarParaFechar(d, fechar) {
+  const cab = d.querySelector('header'); let y0 = null, dy = 0, t0 = 0;
+  cab.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' || e.target.closest('button') || innerWidth >= 760) return; y0 = e.clientY; dy = 0; t0 = e.timeStamp; cab.setPointerCapture(e.pointerId); d.style.transition = 'none'; });
+  cab.addEventListener('pointermove', e => { if (y0 == null) return; dy = Math.max(0, e.clientY - y0); d.style.transform = `translateY(${dy}px)`; });
+  const soltar = e => {
+    if (y0 == null) return; const rapido = dy > 30 && dy / Math.max(1, e.timeStamp - t0) > 0.5; y0 = null; d.style.transition = 'transform .22s cubic-bezier(.22,.8,.24,1)';
+    if (e.type !== 'pointercancel' && (dy > 110 || rapido)) { d.style.transform = 'translateY(100%)'; setTimeout(fechar, 190); } else d.style.transform = '';
+  };
+  cab.addEventListener('pointerup', soltar); cab.addEventListener('pointercancel', soltar);
+}
+// O teclado do iPhone cobre a página em vez de encolhê-la: a folha sobe o tanto que ele ocupa.
+const visor = globalThis.visualViewport;
+if (visor) { const medir = () => document.documentElement.style.setProperty('--teclado', `${Math.max(0, Math.round(innerHeight - visor.height - visor.offsetTop))}px`); visor.addEventListener('resize', medir); visor.addEventListener('scroll', medir); }
 export function folha({ titulo, corpo, salvar = 'Salvar', aoSalvar, excluir, aoAbrir, aoExcluir }) {
   const d = document.createElement('dialog');
   d.innerHTML = html`<form novalidate aria-label="${titulo}"><header><h2>${titulo}</h2><button type="button" class="redondo" data-fechar aria-label="Fechar">${icone('fechar')}</button></header>
@@ -51,7 +65,7 @@ export function folha({ titulo, corpo, salvar = 'Salvar', aoSalvar, excluir, aoA
     catch (erro) { if (erro instanceof ErroDeCampo) mostrarErros(form, erro.campos); else { console.error(erro); aviso(erro.message, { erro: true }); } }
     finally { b.disabled = false; }
   });
-  d.showModal(); aoAbrir?.(form, fechar);
+  arrastarParaFechar(d, fechar); d.showModal(); aoAbrir?.(form, fechar);
   return { fechar, form };
 }
 export class ErroDeCampo extends Error { constructor(campos) { super('Confira os campos destacados.'); this.campos = campos; } }

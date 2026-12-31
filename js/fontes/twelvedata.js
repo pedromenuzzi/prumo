@@ -38,6 +38,8 @@ export async function cotar(ativo, chave) {
   if (j.currency && j.currency !== ativo.moeda) throw new ErroFonte(`A cotação veio em ${j.currency}, mas ${ativo.ticker} está cadastrado em ${ativo.moeda}. Corrija o cadastro.`, 'moeda');
   return { preco, anterior: Number(j.previous_close) || null, data: j.datetime?.slice(0, 10) ?? null, dataHora: j.last_quote_at ? new Date(j.last_quote_at * 1000).toISOString() : null, aberta: Boolean(j.is_market_open), consultadoEm: new Date().toISOString(), fonte: 'td', moeda: ativo.moeda };
 }
+/** Endereço do logo do ativo, sempre na própria Twelve Data, ou null. */
+export async function logo(ativo, chave) { const j = await pedir(`logo?${alvo(ativo)}`, chave); return String(j.url ?? '').startsWith(`${API}/logo/`) ? j.url : null; }
 export async function historico(ativo, chave, de, hoje) {
   const j = await pedir(`time_series?${alvo(ativo)}&interval=1day&start_date=${de}&outputsize=5000`, chave), pontos = {};
   if (j.meta?.currency && ativo.moeda && j.meta.currency !== ativo.moeda) throw new ErroFonte(`O histórico veio em ${j.meta.currency}, mas ${ativo.ticker} está cadastrado em ${ativo.moeda}. Corrija o cadastro.`, 'moeda');

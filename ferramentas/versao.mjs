@@ -4,7 +4,7 @@ import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 const raiz = join(import.meta.dirname, '..');
 const andar = d => readdirSync(join(raiz, d), { withFileTypes: true }).flatMap(x => (x.isDirectory() ? andar(join(d, x.name)) : [join(d, x.name)]));
-const arquivos = ['index.html', 'estilo.css', 'manifest.webmanifest', ...andar('js'), ...andar('icones').filter(a => a.endsWith('.png'))].map(a => relative('.', a)).sort();
+const arquivos = ['index.html', 'estilo.css', 'manifest.webmanifest', ...andar('js'), ...andar('icones').filter(a => a.endsWith('.png') && !a.includes('abertura'))].map(a => relative('.', a)).sort();
 const h = createHash('sha256'); for (const a of arquivos) h.update(a).update(readFileSync(join(raiz, a)));
 const versao = h.digest('hex').slice(0, 10), lista = arquivos.map(a => (a === 'index.html' ? './' : a));
 writeFileSync(join(raiz, 'sw.js'), `// Guarda o app no aparelho para abrir sem internet. Gerado por ferramentas/versao.mjs: não edite à mão.
