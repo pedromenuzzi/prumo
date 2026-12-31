@@ -31,6 +31,8 @@ export function compacto(v) {
 }
 export const data = d => (dataValida(d) ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : '—');
 export const NOMES_MES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+export const mesPorExtenso = m => `${MESES[+m.slice(5, 7) - 1]} de ${m.slice(0, 4)}`;
 export const mesAno = m => `${NOMES_MES[+m.slice(5, 7) - 1]}/${m.slice(0, 4)}`;
 export function dataHora(instante) {
   if (!instante) return '—';

@@ -23,7 +23,7 @@ export function montar() {
   return html`<div class="pilha">${filtros({ periodo: false })}${alertasDaCarteira(v)}
     <section class="quadros tres" aria-label="Rentabilidade por período">${[['inicio', 'Desde o início'], ['a1', 'Últimos 12 meses'], ['mes', 'Este mês']].map(([k, t]) => contraCDI(v, k, t))}</section>
     ${comparada(v)}${porMes(v)}
-    <details class="cartao" ${detalhes ? html`open` : ''}><summary data-acao="verDetalhes">Resultado em reais, pelo dinheiro e por ativo</summary><div class="pilha" style="margin-top:12px">${detalhes ? html`${porPeriodo(v)}${decomposicao(v, p)}${porAtivo(v)}` : ''}</div></details>
+    <details class="cartao" ${detalhes ? html`open` : ''}><summary data-acao="verDetalhes">Resultado em reais, por período e por ativo</summary><div class="pilha" style="margin-top:12px">${detalhes ? html`${porPeriodo(v)}${decomposicao(v, p)}${porAtivo(v)}` : ''}</div></details>
     <details class="cartao"><summary>Como calculamos</summary>${explicacaoDosMetodos()}</details></div>`;
 }
 function contraCDI(v, k, nome) {
@@ -35,7 +35,7 @@ function comparada(v) {
   if (!c || c.valor == null) return html`<section class="cartao">${cab}<p class="suave">O gráfico precisa dos preços antigos dos seus ativos. <a href="#/ajustes/precos">Buscar ou importar histórico</a></p></section>`;
   const linhas = INDICES.filter(x => ligados.has(x.id)).map(x => ({ ...x, valores: c.datas.map(d => variacaoDoIndice(x, c.datas[0], d, v.precos)) })), com = linhas.filter(x => x.valores.at(-1) != null || x.valores.filter(y => y != null).length > 1), sem = linhas.filter(x => !com.includes(x)), longo = diasEntre(c.datas[0], v.dia) > 100;
   const series = [{ nome: 'Sua carteira', cor: 'var(--s1)', area: true, valores: c.valores }, ...com], proxy = com.filter(x => x.ticker);
-  return html`<section class="cartao">${cab}${grafico({ tipo: 'linhas', zero: true, altura: 300, rotulo: `Rentabilidade acumulada da carteira e de índices desde ${f.data(c.datas[0])}`, eixo: c.datas.map(d => (longo ? f.mesAno(d).replace('/20', '/') : f.data(d).slice(0, 5))), eixoCompleto: c.datas.map(f.data), series, formato: pct, formatoEixo: x => f.pct(x, { casas: Math.abs(x) < 0.05 && x ? 1 : 0 }) })}
+  return html`<section class="cartao">${cab}${grafico({ tipo: 'linhas', chave: 'rentabilidade', legendaFixa: true, zero: true, altura: 300, rotulo: `Rentabilidade acumulada da carteira e de índices desde ${f.data(c.datas[0])}`, eixo: c.datas.map(d => (longo ? f.mesAno(d).replace('/20', '/') : f.data(d).slice(0, 5))), eixoCompleto: c.datas.map(f.data), series, formato: pct, formatoEixo: x => f.pct(x, { casas: Math.abs(x) < 0.05 && x ? 1 : 0 }) })}
     <div class="comparar" role="group" aria-label="Comparar com">${INDICES.map(x => html`<button data-acao="compararCom" data-v="${x.id}" aria-pressed="${String(ligados.has(x.id))}" style="--cor:${x.cor}"><i></i>${x.nome}</button>`)}</div>
     ${sem.length ? html`<p class="mini suave" style="margin-top:10px">Sem dados de ${sem.map(x => x.nome).join(', ')} para todo o período. ${sem.some(x => x.ticker) ? html`O passado dos índices de bolsa vem do arquivo da B3. <a href="#/ajustes/precos">Importar histórico</a>` : 'Toque em atualizar, no topo.'}</p>` : ''}
     ${proxy.length ? html`<p class="mini suave" style="margin-top:10px">${proxy.map(x => `${x.nome}: preço do ETF ${x.ticker}`).join('. ')}.</p>` : ''}${c.parcial ? html`<p class="mini suave" style="margin-top:10px">${explicarRessalva(c.parcial)}</p>` : ''}
@@ -46,7 +46,7 @@ function porMes(v) {
   const val = r => r?.twr.valor ?? r?.parcial?.twr.valor ?? null, fora = new Map(), antigos = new Set(), ate = d => (d < v.dia ? d : v.dia), anos = [...new Set(meses(primeira, v.dia).map(m => m.slice(0, 4)))].reverse();
   const linhas = anos.map(a => ({ ano: a, meses: f.NOMES_MES.map((_, i) => { const m = `${a}-${String(i + 1).padStart(2, '0')}`, ini = somarDias(`${m}-01`, -1); if (m > v.dia.slice(0, 7) || m < primeira.slice(0, 7)) return null; const r = entreDatas(v, ini, ate(fimDoMes(`${m}-01`))); if (r?.twr.valor == null && r?.parcial) { r.parcial.antigos.forEach(x => antigos.add(x)); if (r.parcial.fora.length) { const t = ressalva(r.parcial); fora.set(t, [...(fora.get(t) ?? []), m]); } } return val(r); }), noAno: val(entreDatas(v, `${+a - 1}-12-31`, ate(`${a}-12-31`))), total: val(entreDatas(v, null, ate(`${a}-12-31`))) }));
   if (!linhas.some(l => l.meses.some(x => x != null))) return '';
-  return html`<section class="cartao"><header><h2>Mês a mês</h2><p class="mini suave">por cotas; total desde o início</p></header>${tabelaAnual(linhas, x => f.pct(x), [['No ano', l => l.noAno], ['Total', l => l.total]], cls)}
+  return html`<section class="cartao"><header><h2>Mês a mês</h2><p class="mini suave">por cotas; total desde o início</p></header>${tabelaAnual(linhas, x => f.pct(x), [['No ano', l => l.noAno], ['Total', l => l.total]], x => Math.min(1, Math.abs(x) / 0.1) * 30 + 7)}
     ${fora.size ? html`<p class="mini suave" style="margin-top:10px">${[...fora].map(([t, ms]) => `Conta ${t} em ${ms.map(m => f.mesAno(m).replace('/20', '/')).join(', ')}`).join('. ')}, por falta de preços antigos.</p>` : ''}${antigos.size ? html`<p class="mini suave" style="margin-top:10px">Nos meses sem preço do dia de ${listar([...antigos])}, vale o preço real mais próximo.</p>` : ''}</section>`;
 }
 function porPeriodo(v) {

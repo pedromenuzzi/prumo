@@ -1,6 +1,7 @@
 import { html, acoes, icone, aviso } from './ui.js';
 import { estado, assinar, iniciar, demo, lista, retrato, incorporar, gravarMercado } from './estado.js';
 import { ligarGraficos } from './graficos.js';
+import { novaVisita, contar, entrar, parar, fotografar, fluir, esconderDica } from './animacao.js';
 import { atualizar } from './atualizar.js';
 import { sincronizar, receberDoBanco } from './sincronia.js';
 import './formularios.js';
@@ -27,7 +28,8 @@ acoes.recolherMenu = () => { recolhido = !recolhido; localStorage.setItem('prumo
 function desenhar() {
   const { nome, params } = rota(), tela = TELAS[nome], mudou = anterior !== location.hash, conteudo = $('conteudo');
   const foco = document.activeElement?.closest?.('#conteudo') && document.activeElement, marca = foco && ['name', 'data-acao', 'data-v', 'data-n', 'data-campo'].map(a => foco.hasAttribute(a) && `[${a}="${CSS.escape(foco.getAttribute(a))}"]`).filter(Boolean).join('');
-  const rolos = mudou ? [] : [...conteudo.querySelectorAll('.filtros, .segmentos, .rolagem')].map(x => x.scrollLeft), y = scrollY;
+  const rolos = mudou ? [] : [...conteudo.querySelectorAll('.filtros, .segmentos, .rolagem')].map(x => x.scrollLeft), y = scrollY, antes = mudou ? null : fotografar(conteudo);
+  esconderDica(); if (mudou) novaVisita(); else parar(conteudo);
   const titulo = valor(tela.titulo, params), voltar = valor(tela.voltar, params), dona = DONA[nome] ?? nome;
   document.title = nome === 'painel' ? 'Prumo' : `${titulo} · Prumo`;
   $('topo').innerHTML = html`${voltar ? html`<a class="redondo" href="${voltar}" aria-label="Voltar">${icone('voltar')}</a>` : ''}<h1 tabindex="-1">${titulo}</h1><button class="redondo" data-acao="atualizar" aria-label="Atualizar cotações" title="Atualizar cotações" aria-busy="${String(ocupado)}">${icone('girar')}</button><button class="redondo primario" data-acao="novo" aria-label="Registrar" title="Registrar">${icone('soma')}</button>`;
@@ -38,11 +40,13 @@ function desenhar() {
   $('abas').innerHTML = html`${[...NAV.slice(0, 4), ['ajustes', 'Mais', 'mais']].map(([r, t, i]) => html`<a href="#/${r}" ${r === naAba ? html`aria-current="page"` : ''}>${icone(i ?? r)}${t}</a>`)}`;
   try { conteudo.innerHTML = html`${demo() ? html`<div class="demo" style="margin-bottom:14px"><span>Demonstração: ativos, preços e valores fictícios</span><button data-acao="sairDemo">Usar meus dados</button></div>` : ''}${tela.montar(params)}`; }
   catch (e) { console.error(e); conteudo.innerHTML = html`<div class="cartao vazio"><h2>Não foi possível montar esta tela</h2><p>${e.message}</p><p>Seus dados continuam salvos. Você pode fazer um backup em Ajustes.</p><a class="botao" href="#/ajustes/backup">Ir para backup</a></div>`; }
-  ligarGraficos(conteudo); tela.aposMontar?.(conteudo);
-  if (mudou) { scrollTo(0, 0); if (anterior != null) $('topo').querySelector('h1').focus({ preventScroll: true }); }
-  else { conteudo.querySelectorAll('.filtros, .segmentos, .rolagem').forEach((x, i) => { x.scrollLeft = rolos[i] ?? 0; }); scrollTo(0, y); if (marca) conteudo.querySelector(marca)?.focus({ preventScroll: true }); }
+  ligarGraficos(conteudo, mudou); contar(conteudo, nome + params.join('/')); tela.aposMontar?.(conteudo);
+  if (mudou) { entrar(conteudo); scrollTo(0, 0); if (anterior != null) $('topo').querySelector('h1').focus({ preventScroll: true }); }
+  else { conteudo.querySelectorAll('.filtros, .segmentos, .rolagem').forEach((x, i) => { x.scrollLeft = rolos[i] ?? 0; }); scrollTo(0, y); if (marca) conteudo.querySelector(marca)?.focus({ preventScroll: true }); fluir(conteudo, antes); }
   anterior = location.hash;
 }
+// A linha inteira da tabela leva ao ativo, sem atrapalhar links, botões e seleção de texto.
+document.addEventListener('click', e => { const tr = e.target.closest('tr[data-ir]'); if (tr && !e.target.closest('a, button, input, select') && !String(getSelection())) location.hash = tr.dataset.ir; });
 let agendado = false;
 acoes.redesenhar = () => { if (agendado) return; agendado = true; queueMicrotask(() => { agendado = false; desenhar(); }); };
 

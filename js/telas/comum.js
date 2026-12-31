@@ -1,7 +1,7 @@
 import { FOLGA } from '../motor/rentabilidade.js';
 import { html, acoes, cls, nota, icone } from '../ui.js';
-import { estado, lista, demo } from '../estado.js';
-import { filtro, PERIODOS, contas, nomeDe } from '../visao.js';
+import { estado, lista, demo, preferencias } from '../estado.js';
+import { filtro, PERIODOS, contas, nomeDe, corDe } from '../visao.js';
 import { CLASSES, MERCADOS, grupoDe } from '../motor/alocacao.js';
 import { FONTES } from '../motor/precos.js';
 import * as f from '../formato.js';
@@ -23,15 +23,30 @@ acoes.limparFiltros = () => { Object.assign(filtro, { mercado: '', classe: '', c
 export const variacao = (v, texto) => html`<span class="${cls(v)}">${texto ?? f.pct(v, { sinal: true })}</span>`;
 export const bloco = (rotulo, valor, { sub, cor, subCor } = {}) => html`<div class="bloco"><dt>${rotulo}</dt><dd class="${cor == null ? '' : cls(cor)}">${valor}${sub ? html`<small class="${subCor == null ? '' : cls(subCor)}">${sub}</small>` : ''}</dd></div>`;
 
+/** Botão de informação: explica um número com uma dica, no mouse, no toque e no teclado. */
+export const botaoAjuda = (titulo, texto) => html`<button type="button" class="ajuda" aria-label="O que é ${titulo.toLowerCase()}" data-dica="${titulo}|${texto}">${icone('info')}</button>`;
+/** Logo da empresa, se você autorizou e ele existe; senão, as iniciais na cor do ativo. */
+export function marcaDe(a, tamanho = '') {
+  const img = preferencias().logos === true && !demo() ? estado.meta.logos?.[a.ticker]?.img : null;
+  return img ? html`<img class="marca-ativo logo ${tamanho}" src="${img}" alt="" width="34" height="34" loading="lazy">` : html`<span class="marca-ativo ${tamanho}" style="--cor:${corDe('ativo', a.ticker)}" aria-hidden="true">${a.mercado === 'TD' ? 'TD' : a.ticker.slice(0, 2)}</span>`;
+}
+/** Linha compacta para o celular: título e detalhe à esquerda, valor e conta à direita. Com `acao`, a linha inteira é um botão. */
+export function itemDeLista({ a, titulo, sub, valor, conta, acao, id, rotulo }) {
+  const miolo = html`${a ? marcaDe(a) : ''}<span class="texto"><b>${titulo}</b><small>${sub}</small></span><span class="numeros"><b>${valor}</b>${conta ? html`<small>${conta}</small>` : ''}</span>`;
+  return id ? html`<button type="button" class="item" data-acao="${acao}" data-id="${id}" aria-label="${rotulo}">${miolo}</button>` : html`<div class="item">${miolo}</div>`;
+}
+/** Uma linha de dica: rótulo, valor e cor conforme o sinal. */
+export const itemDica = (rotulo, valor, moeda = 'BRL') => `${rotulo}::${f.moeda(valor, moeda, { sinal: true })}::${cls(valor)}`;
+
 /** Quadro de resumo: um número grande e, embaixo, de onde ele vem. */
-export const quadro = (titulo, valor, { cor, itens = [], extra = '', obs } = {}) => html`<article class="quadro"><h2>${titulo}${obs ? html` <small>${obs}</small>` : ''}</h2>${valor == null ? '' : html`<p class="grande ${cor == null ? '' : cls(cor)}">${valor}</p>`}${extra}${itens.length ? html`<dl>${itens.map(([r, x, c]) => html`<div><dt>${r}</dt><dd class="${c == null ? '' : cls(c)}">${x}</dd></div>`)}</dl>` : ''}</article>`;
+export const quadro = (titulo, valor, { cor, itens = [], extra = '', obs, ajuda } = {}) => html`<article class="quadro"><h2>${titulo}${obs ? html` <small>${obs}</small>` : ''}</h2>${ajuda ? botaoAjuda(titulo, ajuda) : ''}${valor == null ? '' : html`<p class="grande ${cor == null ? '' : cls(cor)}" style="--n:${String(valor).length}">${valor}</p>`}${extra}${itens.length ? html`<dl>${itens.map(([r, x, c]) => html`<div><dt>${r}</dt><dd class="${c == null ? '' : cls(c)}">${x}</dd></div>`)}</dl>` : ''}</article>`;
 /** Variação em destaque. `cheia` é a versão colorida, usada para a rentabilidade. */
-export const pilula = (v, { cheia = false, texto } = {}) => (v == null ? html`<span class="suave">—</span>` : html`<span class="pilula ${cheia ? 'cheia' : ''} ${cls(v)}">${texto ?? f.pct(v, { sinal: cheia })}</span>`);
-/** Anos nas linhas e meses nas colunas. `extras` são as colunas finais: [título, valor da linha]. */
-export const tabelaAnual = (linhas, formato, extras, cor = () => '') => html`<div class="rolagem"><table class="anual"><thead><tr><th scope="col">Ano</th>${f.NOMES_MES.map(m => html`<th scope="col" class="d">${m}</th>`)}${extras.map(([t]) => html`<th scope="col" class="d">${t}</th>`)}</tr></thead><tbody>${linhas.map(l => html`<tr><td>${l.ano}</td>${l.meses.map(x => html`<td class="d ${cor(x)}">${x == null ? html`<span class="suave">–</span>` : formato(x)}</td>`)}${extras.map(([, de]) => html`<td class="d soma">${de(l) == null ? '–' : formato(de(l))}</td>`)}</tr>`)}</tbody></table></div>`;
+export const pilula = (v, { cheia = false, texto, dica } = {}) => (v == null ? html`<span class="suave">—</span>` : html`<span class="pilula ${cheia ? 'cheia' : ''} ${cls(v)}" ${dica ? html`data-dica="${dica}"` : ''}>${texto ?? f.pct(v, { sinal: true })}</span>`);
+/** Anos nas linhas e meses nas colunas. `extras` são as colunas finais: [título, valor da linha]. `calor` diz a força do fundo de cada mês, de 0 a 100. */
+export const tabelaAnual = (linhas, formato, extras, calor = null) => html`<div class="rolagem"><table class="anual"><thead><tr><th scope="col">Ano</th>${f.NOMES_MES.map(m => html`<th scope="col" class="d">${m}</th>`)}${extras.map(([t]) => html`<th scope="col" class="d">${t}</th>`)}</tr></thead><tbody>${linhas.map(l => html`<tr><td>${l.ano}</td>${l.meses.map(x => html`<td class="d">${x == null || (calor && x === 0) ? html`<span class="suave">–</span>` : calor ? html`<span class="calor ${cls(x)}" style="--k:${calor(x)}%">${formato(x)}</span>` : formato(x)}</td>`)}${extras.map(([, de]) => html`<td class="d soma">${de(l) == null ? '–' : formato(de(l))}</td>`)}</tr>`)}</tbody></table></div>`;
 export const segmentos = (acao, atual, opcoes, rotulo) => html`<div class="segmentos" role="group" aria-label="${rotulo}">${opcoes.map(([k, t]) => html`<button data-acao="${acao}" data-v="${k}" aria-pressed="${String(k === atual)}">${t}</button>`)}</div>`;
 
-export const barras = (itens, { formato = x => f.pct(x.parte, { casas: 1 }), max = Math.max(...itens.map(i => i.parte)), neutras = [] } = {}) => html`<div class="barras">${itens.map(i => html`<div class="barra ${neutras.includes(i.nome) ? 'neutra' : ''}"><div class="rot"><span>${i.nome}</span><span class="num nowrap">${formato(i)}</span></div><div class="trilho"><div class="cheio" style="width:${(max > 0 ? Math.max(0, i.parte / max) * 100 : 0).toFixed(2)}%"></div></div></div>`)}</div>`;
+export const barras = (itens, { formato = x => f.pct(x.parte, { casas: 1 }), max = Math.max(...itens.map(i => i.parte)), neutras = [] } = {}) => html`<div class="barras" data-entra="barras|${itens[0]?.nome}">${itens.map(i => html`<div class="barra ${neutras.includes(i.nome) ? 'neutra' : ''}"><div class="rot"><span>${i.nome}</span><span class="num nowrap">${formato(i)}</span></div><div class="trilho"><div class="cheio" style="width:${(max > 0 ? Math.max(0, i.parte / max) * 100 : 0).toFixed(2)}%"></div></div></div>`)}</div>`;
 
 /** Data e fonte de uma cotação, sempre por extenso. */
 export function origemDaCotacao(p) {

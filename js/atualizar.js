@@ -1,6 +1,6 @@
 // Busca cotações, câmbio, histórico e proventos. Cada falha vira um aviso legível; o que deu certo é gravado.
 import { aliquotaJcp } from './motor/impostos.js';
-import { estado, mapa, lista, gravarMercado, aplicar, demo } from './estado.js';
+import { estado, mapa, lista, gravarMercado, aplicar, demo, preferencias } from './estado.js';
 import { hoje, pregao, somarDias, diasEntre } from './datas.js';
 import { calcular, situacaoEm } from './motor/posicoes.js';
 import { Precos } from './motor/precos.js';
@@ -11,6 +11,7 @@ import { REFERENCIAS } from './motor/indices.js';
 import { precosDoAno } from './fontes/tesouro.js';
 import { anunciadosNaB3 } from './fontes/proventos.js';
 import { anosQueFaltam } from './motor/tesouro.js';
+import { baixarLogo } from './fontes/logos.js';
 
 export const chaves = () => estado.meta.chaves ?? {};
 const recente = (iso, minutos) => iso && Date.now() - new Date(iso) < minutos * 60000;
@@ -81,7 +82,15 @@ async function executar({ manual = false } = {}) {
   await gravarMercado({ series, cotacoes, meta });
   await completarCadastros();
   completarExterior().catch(e => console.warn('Histórico do exterior:', e.message)); // segue em segundo plano, no ritmo permitido
+  completarLogos().catch(e => console.warn('Logos:', e.message));
   return { falhas };
+}
+/** Baixa os logos que faltam, se você autorizou. Quem não tem logo volta a ser procurado depois de um mês. */
+export async function completarLogos() {
+  if (demo() || preferencias().logos !== true || !navigator.onLine) return;
+  const tem = estado.meta.logos ?? {}, faltam = lista('ativo').filter(a => a.mercado === 'B3' && !tem[a.ticker]?.img && !(tem[a.ticker]?.em > somarDias(hoje(), -30))).map(a => a.ticker), novos = {};
+  for (let i = 0; i < faltam.length; i += 6) await Promise.all(faltam.slice(i, i + 6).map(async t => { try { novos[t] = { img: await baixarLogo(t), em: hoje() }; } catch (e) { console.warn(e.message); } }));
+  if (Object.keys(novos).length) await gravarMercado({ meta: { logos: { ...estado.meta.logos, ...novos } } });
 }
 /** Completa sozinho o histórico dos ativos do exterior, inclusive os já vendidos. Cada um é tentado uma vez por dia. */
 let completando = null;
