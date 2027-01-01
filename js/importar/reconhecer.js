@@ -174,21 +174,38 @@ function movimentacao(p, pegar, { num, dia, parentes }) {
     if (!qtd) p.erros.push('Falta a quantidade recebida no evento.');
     if (tipo === 'bonificacao' && !unit) p.avisos.push('O extrato não traz o custo atribuído às ações novas. Sem ele, elas entram com custo zero. Procure o valor no aviso da empresa e toque em Corrigir.');
     // A planilha informa quantas ações entraram; a proporção sai da posição que havia no dia (calculada na conferência).
-    return void Object.assign(p.dados, { tipo, data, quantidadeRecebida: qtd, custoUnitario: tipo === 'bonificacao' ? unit || 0 : undefined });
+    return void Object.assign(p.dados, { tipo, data, creditadoEm: data, quantidadeRecebida: qtd, custoUnitario: tipo === 'bonificacao' ? unit || 0 : undefined });
   }
   if (/^fracao/.test(mov)) return ignorar(p, 'A fração sai quando o leilão é pago.');
   if (/^atualizacao/.test(mov) && credito && qtd) {
     // A B3 repete aqui o saldo do dia. Serve para conferir a carteira e para descobrir trocas de código.
     p.saldoB3 = qtd; p.dados.data = data; p.parentes = parentes?.(produto) ?? [];
+    if (codigoFinal(ticker)) { p.saldoB3 = null; return ignorar(p, `Saldo de direitos ou recibos de subscrição: conta como ${codigoFinal(ticker)} quando a subscrição é exercida.`); }
     return ignorar(p, `Saldo informado pela B3: ${qtd}.`);
   }
   if (/^direito de subscricao/.test(mov) && credito && qtd) {
-    p.direito = true;
+    p.direito = true; p.base = ticker.slice(0, 4);
     Object.assign(p.dados, { tipo: 'compra', data, quantidade: qtd, preco: 0, taxas: 0 });
     return ignorar(p, 'Direito de subscrição que você não vendeu: sai sozinho da conta no vencimento.');
   }
+  // Direito exercido e recibo são o mesmo negócio visto duas vezes: a conferência fica com um só.
+  const exercido = /^direitos? de subscricao\b.*\bexercid/.test(mov) && !/\bnao exercid/.test(mov), recibo = /^recibos? de subscricao/.test(mov) && credito, final = codigoFinal(ticker);
+  if ((exercido || recibo) && qtd && final) {
+    const pago = unit || (valor ? valor / qtd : null);
+    p.destino = 'operacao'; p.subscricao = recibo ? 'recibo' : 'exercicio'; p.base = ticker.slice(0, 4);
+    p.avisos.push(`Subscrição exercida: ${ticker} vira ${final}. Confira o preço e marque para entrar.`);
+    if (!pago) p.erros.push('O extrato não traz o preço da subscrição. Toque em Corrigir e informe quanto você pagou por unidade.');
+    return void Object.assign(p.dados, { ticker: final, tipo: 'compra', data, quantidade: qtd, preco: pago ?? undefined, taxas: 0 });
+  }
   if (/^(atualizacao|incorporac|cisao|resgate)/.test(mov)) return ignorar(p, `“${pegar('movimentacao')}” pode ser troca de código ou reorganização: cadastre o evento à mão se mudou sua posição.`);
   ignorar(p, `“${pegar('movimentacao')}” não altera posição nem proventos.`);
+}
+
+/** Direitos (1, 2 e 12) e recibos (9, 10, 13 a 15) de subscrição têm código próprio até virarem a ação ou a cota. Devolve o código final ou null. */
+export function codigoFinal(ticker) {
+  const [, base, n] = /^([A-Z][A-Z0-9]{3})(\d{1,2})$/.exec(ticker ?? '') ?? [];
+  const fim = { 1: '3', 2: '4', 9: '3', 10: '4', 12: '11', 13: '11', 14: '11', 15: '11' }[n];
+  return fim ? base + fim : null;
 }
 
 /** Tesouro Direto: só aparece na Movimentação, com a data em que o título entrou ou saiu da conta (o dia útil seguinte ao pedido). */

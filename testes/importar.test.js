@@ -279,3 +279,46 @@ test('proventos a receber entram como anunciados; sem data, pedem correção', (
   assert.match(ps[1].erros.join(), /ainda não informou a data/);
 });
 const mov2 = l => propor(l, identificar(l));
+
+// ——— Data ex, subscrição exercida ———
+const linhaDe = (data, movimento, produto, q, unit = '-', valor = '-', lado = 'Credito') => [lado, data, movimento, produto, INST, q, unit, valor];
+const fechos = l => ({ fechamentos: id => (id === 'B3:AAAA3' ? l : []) });
+test('desdobramento importado: o salto do preço dá a data ex, e a proporção sai da posição daquele dia', () => {
+  const c = carteira([op('compra', 'AAAA3', '2024-03-05', 100, 58), op('compra', 'AAAA3', '2024-04-17', 50, 27.3)], fechos([['2024-04-12', 56.2], ['2024-04-15', 55.1], ['2024-04-16', 27.4], ['2024-04-17', 27.2], ['2024-04-18', 27.5]]));
+  const ps = mov([linhaDe('18/04/2024', 'Desdobro', 'AAAA3 - EMPRESA A', 100)]), [p] = conferir(ps, c);
+  assert.deepEqual([p.dados.data, p.dados.creditadoEm, p.dados.de, p.dados.para, p.dados.exConferida, p.incluir], ['2024-04-16', '2024-04-18', 100, 200, true, true]);
+  assert.match(p.checagens.join(), /mudou de patamar em 16\/04\/2024/);
+  const antes = structuredClone(p.dados); conferir(ps, c); assert.deepEqual(p.dados, antes); // conferir de novo não muda nada
+  // Depois de gravado com a data ex, o mesmo extrato não entra outra vez.
+  const [q] = conferir(mov([linhaDe('18/04/2024', 'Desdobro', 'AAAA3 - EMPRESA A', 100)]), { ...c, eventos: [{ ...p.dados, id: 'e', ativoId: 'B3:AAAA3' }] });
+  assert.equal(q.incluir, false); assert.match(q.duplicata, /16\/04\/2024/);
+});
+test('desdobramento importado sem preços: avisa que a data é a do crédito e não conta a compra feita já com o preço novo', () => {
+  const c = carteira([op('compra', 'AAAA3', '2024-03-05', 100, 58), op('compra', 'AAAA3', '2024-04-17', 50, 27.3)]), [p] = conferir(mov([linhaDe('18/04/2024', 'Desdobro', 'AAAA3 - EMPRESA A', 100)]), c);
+  assert.deepEqual([p.dados.data, p.dados.de, p.dados.para, p.dados.exConferida], ['2024-04-17', 100, 200, undefined]);
+  assert.match(p.checagens.join(), /data ex/);
+  const [s] = conferir(mov([linhaDe('18/04/2024', 'Desdobro', 'AAAA3 - EMPRESA A', 100)]), carteira([op('compra', 'AAAA3', '2024-03-05', 100, 58)]));
+  assert.deepEqual([s.dados.data, s.dados.de, s.dados.para], ['2024-04-18', 100, 200]); assert.match(s.checagens.join(), /dia do crédito/);
+});
+test('grupamento: a queda na quantidade também acha a data ex; oscilação comum não', () => {
+  const c = l => carteira([op('compra', 'AAAA3', '2024-03-05', 100, 2)], fechos(l)), linha = () => mov([linhaDe('18/04/2024', 'Grupamento', 'AAAA3 - EMPRESA A', 10)]);
+  assert.equal(conferir(linha(), c([['2024-04-15', 2], ['2024-04-16', 20.4], ['2024-04-18', 21]]))[0].dados.data, '2024-04-16');
+  const [p] = conferir(linha(), c([['2024-04-15', 2], ['2024-04-16', 2.3], ['2024-04-18', 2.2]])); assert.deepEqual([p.dados.data, p.dados.exConferida], ['2024-04-18', undefined]);
+});
+
+const subscricao = [
+  linhaDe('05/08/2024', 'Direito de Subscrição', 'FFFF12 - FUNDO F', 4), linhaDe('20/08/2024', 'Direitos de Subscrição - Exercido', 'FFFF12 - FUNDO F', 4, '-', '-', 'Debito'),
+  linhaDe('21/08/2024', 'Recibo de Subscrição', 'FFFF13 - FUNDO F', 4, 150, 600), linhaDe('10/09/2024', 'Atualização', 'FFFF13 - FUNDO F', 4)];
+test('subscrição exercida vira uma compra no código final, desmarcada até a pessoa confirmar', () => {
+  const c = carteira([op('compra', 'FFFF11', '2024-01-10', 40, 155)]), ps = conferir(mov(subscricao), c), compras = ps.filter(p => p.destino === 'operacao' && p.situacao !== 'ignorar');
+  assert.equal(compras.length, 1); const [p] = compras;
+  assert.deepEqual([p.dados.ticker, p.dados.tipo, p.dados.data, p.dados.quantidade, p.dados.preco, p.ativoId, p.situacao, p.incluir], ['FFFF11', 'compra', '2024-08-21', 4, 150, 'B3:FFFF11', 'atencao', false]);
+  assert.match(p.checagens.concat(p.avisos).join(), /FFFF13.*FFFF11/); assert.match(ps[0].motivo, /exerceu/); assert.match(ps[1].motivo, /recibo/); assert.doesNotMatch(ps[3].motivo, /Pode faltar/);
+  p.manual = true; conferir(ps, c); assert.equal(p.incluir, true);
+  const de_novo = conferir(mov(subscricao), { ...c, operacoes: [...c.operacoes, { ...p.dados, id: 's', ativoId: 'B3:FFFF11' }] }).find(x => x.destino === 'operacao' && x.situacao !== 'ignorar'); assert.match(de_novo.duplicata, /idêntico/);
+});
+test('subscrição exercida: sem o recibo vale a linha do exercício, e sem preço no extrato a pessoa informa', () => {
+  const ps = conferir(mov([linhaDe('05/08/2024', 'Direito de Subscrição', 'AAAA1 - EMPRESA A', 10), linhaDe('20/08/2024', 'Direitos de Subscrição - Exercido', 'AAAA1 - EMPRESA A', 10, '-', '-', 'Debito')]), carteira([op('compra', 'AAAA3', '2024-01-10', 100, 20)]));
+  assert.deepEqual([ps[1].destino, ps[1].dados.ticker, ps[1].situacao, ps[1].incluir], ['operacao', 'AAAA3', 'erro', false]); assert.match(ps[1].erros.join(), /preço da subscrição/);
+  const [n] = conferir(mov([linhaDe('20/08/2024', 'Direitos de Subscrição - Não Exercido', 'AAAA1 - EMPRESA A', 10, '-', '-', 'Debito')]), carteira([op('compra', 'AAAA3', '2024-01-10', 100, 20)])); assert.equal(n.situacao, 'ignorar');
+});

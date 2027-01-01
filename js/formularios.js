@@ -200,6 +200,9 @@ async function apagar(tipo, r, nome) {
 }
 
 // ——— Eventos corporativos ———
+const doExtrato = ev => ev?.origem?.formato === 'B3 · Movimentação' && ['desdobramento', 'grupamento', 'bonificacao'].includes(ev.tipo);
+/** Veio do extrato da B3 com o dia do crédito, e ninguém confirmou a data ex. */
+export const semDataEx = ev => doExtrato(ev) && !ev.exConferida;
 acoes.evento = ({ id, ativo: ativoId }) => {
   const ev = id ? mapa('evento').get(id) : null, meus = visao({}).estados.map(e => e.ativo).sort((a, b) => a.ticker.localeCompare(b.ticker));
   if (!meus.length) return aviso('Cadastre primeiro uma compra do ativo.', { erro: true });
@@ -227,7 +230,9 @@ acoes.evento = ({ id, ativo: ativoId }) => {
       rever();
     },
     async aoSalvar(d) {
-      const l = leitor(d), r = { id: ev?.id, tipo: d.tipo, ativoId: d.origem, data: l.data('data'), origem: ev?.origem ?? { tipo: 'manual' } }; let novo = [];
+      const l = leitor(d), r = { id: ev?.id, tipo: d.tipo, ativoId: d.origem, data: l.data('data'), origem: ev?.origem ?? { tipo: 'manual' }, externoId: ev?.externoId }; let novo = [];
+      // Quem salva o formulário conferiu a data ex. O dia do crédito fica guardado para o mesmo extrato não entrar de novo.
+      if (ev?.creditadoEm || doExtrato(ev)) Object.assign(r, { creditadoEm: ev.creditadoEm ?? ev.data, exConferida: true });
       if (d.tipo === 'bonificacao') Object.assign(r, { percentual: l.num('percentual', { rotulo: 'Percentual' }), custoUnitario: l.num('custoUnitario', { opcional: true, zero: true }) ?? 0 });
       else if (d.tipo !== 'descoberto') Object.assign(r, { de: l.num('de'), para: l.num('para') });
       if (d.tipo === 'desdobramento' && r.para <= r.de) l.erros.para = 'No desdobramento a quantidade aumenta. Para diminuir, use grupamento.';

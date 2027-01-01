@@ -138,6 +138,8 @@ O Mac passa a buscar todo dia, meia hora depois de a Pluggy atualizar os dados, 
 
 ## Limitações
 
+- O extrato da B3 traz desdobramentos e bonificações no dia do crédito, e não na data ex. Com o histórico de preços, o app acha a data ex dos desdobramentos pelo salto do preço; sem ele, pede que você confira.
+- Subscrição exercida entra desmarcada na conferência, para você confirmar o preço. Os nomes dessas linhas ainda não foram conferidos com um extrato real.
 - Não acompanha CDB, LCI, LCA, debêntures, fundos comuns nem opções.
 - No Tesouro Direto, só as compras foram conferidas com um extrato real. Resgates e juros semestrais foram feitos sem um exemplo da B3.
 - Não calcula imposto a pagar.

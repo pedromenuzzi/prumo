@@ -20,7 +20,7 @@ let s = null, fila = [], mostrar = 'todas', limite = 60;
 export function abrirConferencia(propostas, { nome, arquivo, falhas = [], banco = false, precos = null }) {
   s = { nome, arquivo, propostas, falhas, banco, precos }; limite = 60; rever(); mostrar = banco ? 'todas' : primeiroGrupo(); location.hash = '#/importar'; acoes.redesenhar();
 }
-const contexto = () => ({ ativos: mapa('ativo'), operacoes: lista('operacao'), eventos: lista('evento'), proventos: lista('provento'), previstos: aReceber(estado.meta.anunciados?.propostas, lista('provento'), ''), conhecido: noCatalogo, cobertoAte: cobertura([...lista('operacao'), ...lista('provento')]), cambioEm: (m, d) => visao({}).precos.cambio(m, d) });
+const contexto = () => ({ ativos: mapa('ativo'), operacoes: lista('operacao'), eventos: lista('evento'), proventos: lista('provento'), previstos: aReceber(estado.meta.anunciados?.propostas, lista('provento'), ''), conhecido: noCatalogo, cobertoAte: cobertura([...lista('operacao'), ...lista('provento')]), cambioEm: (m, d) => visao({}).precos.cambio(m, d), fechamentos: id => Object.entries(estado.series.get(id)?.pontos ?? {}).filter(([, x]) => !x[2]).map(([d, x]) => [d, x[0]]).sort((a, b) => (a[0] < b[0] ? -1 : 1)) });
 function rever() { conferir(s.propostas, contexto()); }
 const porIsin = isin => (isin && estado.meta.catalogo?.itens.find(x => x.isin === isin)?.ticker) || null;
 
@@ -139,7 +139,7 @@ const seletorDeAba = () => (s.abas?.length > 1 ? html`<label class="campo"><span
 const GRUPOS = { todas: p => p.situacao !== 'ignorar', ok: p => p.situacao === 'ok', atencao: p => p.situacao === 'atencao', erro: p => p.situacao === 'erro', ignorar: p => p.situacao === 'ignorar' };
 const visiveis = () => s.propostas.filter(GRUPOS[mostrar]);
 function conferencia() {
-  const conta = k => s.propostas.filter(GRUPOS[k]).length, marcadas = s.propostas.filter(p => p.incluir).length, dup = s.propostas.filter(p => p.duplicata && !p.incluir).length, liq = s.propostas.filter(p => p.liquidacao && p.situacao === 'atencao' && !p.incluir).length, conferirAinda = s.propostas.filter(p => p.incluir && p.situacao === 'atencao').length;
+  const conta = k => s.propostas.filter(GRUPOS[k]).length, marcadas = s.propostas.filter(p => p.incluir).length, dup = s.propostas.filter(p => p.duplicata && !p.incluir).length, liq = s.propostas.filter(p => p.liquidacao && p.situacao === 'atencao' && !p.incluir).length, subs = s.propostas.filter(p => p.subscricao && p.situacao === 'atencao' && !p.duplicata && !p.incluir).length, conferirAinda = s.propostas.filter(p => p.incluir && p.situacao === 'atencao').length;
   // Nada a fazer: o banco não trouxe novidade, ou todos os lançamentos do extrato já existem.
   const nada = s.banco ? !conta('todas') : Boolean(s.precos) && s.propostas.every(p => p.situacao === 'ignorar' || (p.duplicata && !p.incluir));
   if (!conta(mostrar)) mostrar = 'todas';
@@ -147,7 +147,7 @@ function conferencia() {
   const abas = [['todas', 'Todas'], ['ok', 'Prontas'], ['atencao', 'Conferir'], ['erro', 'Com erro'], ['ignorar', 'Ignoradas']].filter(([k]) => conta(k)), selecionaveis = v.filter(p => ['ok', 'atencao'].includes(p.situacao));
   return html`<div class="pilha">
     <section class="cartao"><p><b>${s.nome}</b><br><span class="mini suave">${s.arquivo} · ${s.propostas.length} linhas</span></p>${s.abas?.length > 1 ? html`<div style="margin-top:12px">${seletorDeAba()}</div>` : ''}
-      <p style="margin-top:12px">${nada ? html`<b>Nada novo.</b> Tudo o que veio ${s.banco ? 'do banco' : 'no extrato'} já está na sua carteira.` : html`<b>${marcadas}</b> ${marcadas === 1 ? 'lançamento será gravado' : 'lançamentos serão gravados'}.`}${dup && !nada ? ` ${dup} ${dup === 1 ? 'possível duplicidade ficou desmarcada' : 'possíveis duplicidades ficaram desmarcadas'}.` : ''}${liq ? ` ${liq} ${liq === 1 ? 'liquidação ficou desmarcada' : 'liquidações ficaram desmarcadas'}: importe a Negociação ou marque-as se este for seu único arquivo.` : ''}${conferirAinda ? ` ${conferirAinda} ${conferirAinda === 1 ? 'marcado tem aviso: confira' : 'marcados têm avisos: confira'} antes de gravar.` : ''}${conta('erro') ? ` ${conta('erro')} com erro não ${conta('erro') === 1 ? 'entra' : 'entram'} até ${conta('erro') === 1 ? 'ser corrigida' : 'serem corrigidas'}.` : ''}</p>
+      <p style="margin-top:12px">${nada ? html`<b>Nada novo.</b> Tudo o que veio ${s.banco ? 'do banco' : 'no extrato'} já está na sua carteira.` : html`<b>${marcadas}</b> ${marcadas === 1 ? 'lançamento será gravado' : 'lançamentos serão gravados'}.`}${dup && !nada ? ` ${dup} ${dup === 1 ? 'possível duplicidade ficou desmarcada' : 'possíveis duplicidades ficaram desmarcadas'}.` : ''}${liq ? ` ${liq} ${liq === 1 ? 'liquidação ficou desmarcada' : 'liquidações ficaram desmarcadas'}: importe a Negociação ou marque-as se este for seu único arquivo.` : ''}${subs ? ` ${subs} ${subs === 1 ? 'subscrição exercida ficou desmarcada: confira o preço e marque-a' : 'subscrições exercidas ficaram desmarcadas: confira os preços e marque-as'} em Conferir.` : ''}${conferirAinda ? ` ${conferirAinda} ${conferirAinda === 1 ? 'marcado tem aviso: confira' : 'marcados têm avisos: confira'} antes de gravar.` : ''}${conta('erro') ? ` ${conta('erro')} com erro não ${conta('erro') === 1 ? 'entra' : 'entram'} até ${conta('erro') === 1 ? 'ser corrigida' : 'serem corrigidas'}.` : ''}</p>
       <div class="linha" style="margin-top:14px">${fila.length && !marcadas ? html`<button class="botao primario" data-acao="proximoArquivo">Ir para o próximo arquivo</button>` : nada ? '' : html`<button class="botao primario" data-acao="gravarImportacao" ${marcadas ? '' : html`disabled`}>Gravar ${marcadas}</button>`}${s.abas?.[s.aba].ident.tipo === 'generico' ? html`<button class="botao" data-acao="voltarAoMapa">Rever colunas</button>` : ''}${s.banco && s.propostas.some(p => p.situacao !== 'ignorar' && !p.duplicata && !p.antiga) ? html`<button class="botao" data-acao="dispensarDoBanco">Dispensar todos</button>` : ''}<button class="botao" data-acao="recomecarImportacao">${nada ? 'Fechar' : 'Cancelar'}</button></div></section>
     ${seguinte()}${saldosDaB3()}
     ${s.falhas?.length ? nota(html`<p>Alguns ativos não foram consultados:</p><ul>${s.falhas.slice(0, 8).map(x => html`<li>${x.texto}</li>`)}</ul>`, 'alerta') : ''}
@@ -189,7 +189,7 @@ acoes.corrigirProposta = ({ n }) => {
   folha({
     titulo: `Corrigir linha ${p.n}`, salvar: 'Aplicar',
     corpo: html`<p class="mini suave">Original: ${p.original}</p><div class="par">${campo('Mercado', 'mercado', { valor: d.mercado ?? 'B3', opcoes: Object.entries(MERCADOS) })}${campo('Código', 'ticker', { valor: d.ticker })}</div>
-      <div class="par">${campo('Tipo', 'tipo', { valor: d.tipo ?? tipos[0][0], opcoes: tipos })}${campo(pr ? 'Pagamento' : 'Data', 'data', { tipo: 'date', valor: d.data ?? d.dataPagamento ?? '' })}</div>
+      <div class="par">${campo('Tipo', 'tipo', { valor: d.tipo ?? tipos[0][0], opcoes: tipos })}${campo(pr ? 'Pagamento' : op ? 'Data' : 'Data ex', 'data', { tipo: 'date', valor: d.data ?? d.dataPagamento ?? '', dica: op || pr ? undefined : 'Primeiro dia com o preço já mudado.' })}</div>
       ${op ? html`<div class="par">${campo('Quantidade', 'x', { tipo: 'decimal', valor: pt(d.quantidade) })}${campo('Preço', 'y', { tipo: 'decimal', valor: pt(d.preco) })}</div>${campo('Taxas', 'z', { tipo: 'decimal', valor: pt(d.taxas) })}` : pr ? html`<div class="par">${campo('Valor bruto', 'x', { tipo: 'decimal', valor: pt(d.valorBruto) })}${campo('Imposto', 'z', { tipo: 'decimal', valor: pt(d.imposto) })}</div>` : d.tipo === 'bonificacao' ? html`<div class="par">${campo('Percentual (%)', 'x', { tipo: 'decimal', valor: pt(d.percentual) })}${campo('Custo por ação', 'z', { tipo: 'decimal', valor: pt(d.custoUnitario) })}</div>` : html`<div class="par">${campo('De', 'x', { tipo: 'decimal', valor: pt(d.de) })}${campo('Para', 'y', { tipo: 'decimal', valor: pt(d.para) })}</div>`}
       ${p.destino === 'evento' ? '' : campo('Corretora', 'conta', { valor: d.conta ?? '' })}`,
     aoSalvar(v) {
@@ -197,8 +197,12 @@ acoes.corrigirProposta = ({ n }) => {
       const x = num('x'), y = num('y', op && v.tipo === 'compra'), z = num('z', true), data = f.lerData(v.data); if (!data) e.data = 'Escolha uma data.'; if (!v.ticker.trim()) e.ticker = 'Informe o código.';
       if (Object.keys(e).length) throw new ErroDeCampo(e);
       const codigo = codigoNoMercado(v.mercado, v.ticker); if (!codigo) throw new ErroDeCampo({ ticker: 'Escreva o título com o ano, como Tesouro Selic 2031.' });
+      const tipoAntes = d.tipo;
       Object.assign(d, { mercado: v.mercado, ticker: codigo, tipo: v.tipo, conta: v.conta?.trim(), ...(pr ? { dataPagamento: data, valorBruto: x, imposto: z } : { data }), ...(op ? { quantidade: x, preco: y, taxas: z } : {}) });
-      if (p.destino === 'evento') { delete d.quantidadeRecebida; delete d.de; delete d.para; delete d.percentual; Object.assign(d, y === undefined ? { tipo: 'bonificacao', percentual: x, custoUnitario: z } : { de: x, para: y }); }
+      // Só a data mudou: a proporção sai de novo da quantidade recebida, agora pela posição daquele dia.
+      const soData = p.destino === 'evento' && d.quantidadeRecebida && v.tipo === tipoAntes && v.x === pt(d.percentual ?? d.de) && (v.y === undefined || v.y === pt(d.para)) && (v.z === undefined || z === (d.custoUnitario || 0));
+      if (p.destino === 'evento') { p.dataInformada = true; d.exConferida = true; }
+      if (p.destino === 'evento' && !soData) { delete d.quantidadeRecebida; delete d.de; delete d.para; delete d.percentual; Object.assign(d, y === undefined ? { tipo: 'bonificacao', percentual: x, custoUnitario: z } : { de: x, para: y }); }
       p.erros = []; p.avisos = []; if (p.situacao === 'erro') p.manual = null; rever(); acoes.redesenhar();
     }
   });

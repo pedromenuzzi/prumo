@@ -14,9 +14,10 @@ export const idDoAtivo = d => (d.ticker && d.mercado ? `${d.mercado}:${d.ticker}
 /**
  * Preenche em cada proposta: ativoId, situacao ('ok' | 'atencao' | 'erro' | 'ignorar'), duplicata, incluir.
  * @param cobertoAte (conta) => último dia que um extrato da B3 já importado cobre | null
+ * @param fechamentos (ativoId) => [[dia, preço como foi negociado]...] em ordem
  * @param conhecido (mercado, ticker) => dados de catálogo | null | undefined (undefined = catálogo indisponível)
  */
-export function conferir(propostas, { ativos, operacoes, eventos, proventos, previstos = [], conhecido = () => undefined, cobertoAte = () => null, cambioEm }) {
+export function conferir(propostas, { ativos, operacoes, eventos, proventos, previstos = [], conhecido = () => undefined, cobertoAte = () => null, cambioEm, fechamentos = () => [] }) {
   const existentes = new Map(), externos = new Set();
   const contar = k => existentes.set(k, (existentes.get(k) ?? 0) + 1);
   for (const [destino, lista] of [['operacao', operacoes], ['provento', proventos], ['evento', eventos]]) for (const x of lista) { contar(assinatura(destino, x, x.ativoId) + (x.status === 'anunciado' ? '|anunciado' : '')); if (x.externoId) externos.add(x.externoId); }
@@ -26,9 +27,10 @@ export function conferir(propostas, { ativos, operacoes, eventos, proventos, pre
     p.original0 ??= { destino: p.destino, motivo: p.motivo, dados: { ...p.dados } };
     if (p.derivada) { p.destino = p.original0.destino; p.motivo = p.original0.motivo; p.dados = { ...p.original0.dados }; p.derivada = false; }
     p.resolvida = null;
+    if (p.destino === 'evento' && p.dados.creditadoEm && p.dados.quantidadeRecebida && !p.dataInformada) { p.dados.data = p.dados.creditadoEm; delete p.dados.exConferida; }
   }
   const temCarteira = operacoes.length > 0;
-  direitosVendidos(propostas, operacoes);
+  direitosVendidos(propostas, operacoes); subscricoesExercidas(propostas);
 
   for (const p of propostas) {
     p.checagens = []; p.falhas = []; p.duplicata = null; p.substitui = null; p.antiga = false;
@@ -63,12 +65,16 @@ export function conferir(propostas, { ativos, operacoes, eventos, proventos, pre
     proventos: [...proventos, ...propostas.filter(p => usavel(p, 'provento')).map(registro)]
   });
   for (const p of propostas.filter(x => x.destino === 'evento' && x.ativoId && x.dados.quantidadeRecebida && !x.erros.length).sort((a, b) => (a.dados.data < b.dados.data ? -1 : 1))) {
-    const { q } = situacaoEm(calcular(base()).get(p.ativoId) ?? { linha: [] }, somarDias(p.dados.data, -1)), novas = p.dados.quantidadeRecebida;
+    const estado = calcular(base()).get(p.ativoId) ?? { linha: [] }, novas = p.dados.quantidadeRecebida, credito = p.dados.creditadoEm, ex = credito && !p.dataInformada ? dataEx(p, estado, fechamentos(p.ativoId)) : null;
+    if (ex) { p.dados.data = ex.data; if (ex.preco) p.dados.exConferida = true; }
+    const { q } = situacaoEm(estado, somarDias(p.dados.data, -1));
     if (!(q > 0)) { p.falhas.push(`Não há posição de ${p.dados.ticker} antes de ${dataBR(p.dados.data)} para calcular a proporção. Importe antes as compras.`); continue; }
     if (p.dados.tipo === 'bonificacao') p.dados.percentual = novas / q * 100;
     else Object.assign(p.dados, { de: q, para: p.dados.tipo === 'desdobramento' ? q + novas : novas });
     if (p.duplicata && !p.manual) continue; // a conta só interessa se a pessoa disser que é outro evento
     p.checagens.push(p.dados.tipo === 'bonificacao' ? `Calculado: ${qtdBR(novas)} novas sobre ${qtdBR(q)} em carteira.` : `Calculado pela sua posição: ${qtdBR(q)} viraram ${qtdBR(p.dados.para)}.`);
+    if (ex?.preco) p.checagens.push(`O preço mudou de patamar em ${dataBR(ex.data)}: esta é a data ex. O extrato mostra o crédito, em ${dataBR(credito)}.`);
+    else if (credito && !p.dataInformada) p.checagens.push(`O extrato traz o dia do crédito (${dataBR(credito)}), mas o preço muda antes, na data ex. Procure a data no aviso da empresa e toque em Corrigir.`);
   }
 
   if (temCarteira) { liquidacoesConhecidas(propostas, operacoes); casarComBanco(propostas, operacoes, proventos, previstos); }
@@ -78,7 +84,7 @@ export function conferir(propostas, { ativos, operacoes, eventos, proventos, pre
 
   for (const p of propostas) {
     p.situacao = p.destino === 'ignorar' || p.resolvida ? 'ignorar' : p.erros.length || p.falhas.length || !p.ativoId ? 'erro' : p.duplicata || p.avisos.length || p.checagens.length ? 'atencao' : 'ok';
-    if (p.manual == null) p.incluir = p.situacao === 'ok' || (p.situacao === 'atencao' && !p.duplicata && !p.liquidacao && !p.antiga);
+    if (p.manual == null) p.incluir = p.situacao === 'ok' || (p.situacao === 'atencao' && !p.duplicata && !p.liquidacao && !p.antiga && !p.subscricao);
     else p.incluir = p.manual && p.situacao !== 'erro' && p.situacao !== 'ignorar';
   }
   // Depois de decidir o que entra, simula a carteira e aponta vendas sem saldo.
@@ -100,6 +106,37 @@ function direitosVendidos(propostas, operacoes) {
     if (!v) continue;
     p.derivada = true; p.destino = 'operacao'; p.motivo = null; p.fixa = `Direitos que você recebeu e vendeu em ${dataBR(v.data)}. Entram com custo zero.`;
   }
+}
+
+/** O mesmo exercício aparece como direito baixado e como recibo. Vale o recibo, e o direito recebido deixa de ser “não vendido”. */
+function subscricoesExercidas(propostas) {
+  const recibos = propostas.filter(p => p.subscricao === 'recibo'), usados = new Set();
+  for (const p of propostas) if (p.subscricao === 'exercicio') {
+    const r = recibos.find(x => !usados.has(x) && x.base === p.base && Math.abs(x.dados.quantidade - p.dados.quantidade) < 1e-6 && Math.abs(diasEntre(p.original0.dados.data, x.original0.dados.data)) <= 60);
+    if (r) { usados.add(r); p.resolvida = p.motivo = `Direito exercido: as cotas entram pela linha do recibo de subscrição, de ${dataBR(r.dados.data)}.`; }
+  }
+  for (const p of propostas) if (p.direito && p.destino === 'ignorar') {
+    const e = propostas.find(x => x.subscricao && x.base === p.base && x.dados.data >= p.dados.data && diasEntre(p.dados.data, x.dados.data) <= 120);
+    p.motivo = e ? `Direito que você exerceu: veja a subscrição de ${dataBR(e.dados.data)}.` : p.original0.motivo;
+  }
+}
+
+/**
+ * Data ex de um evento que o extrato data no dia do crédito, olhando os dez dias antes dele.
+ * Primeiro, o dia em que o preço mudou na mesma proporção. Sem preços, uma compra nesse meio já foi no preço novo se, sem ela, a proporção fica redonda.
+ * @returns { data, preco: true se veio do preço } ou null
+ */
+function dataEx(p, estado, precos) {
+  if (p.dados.tipo === 'bonificacao') return null; // poucos por cento se confundem com um dia comum de mercado
+  const credito = p.dados.creditadoEm, inicio = somarDias(credito, -10), novas = p.dados.quantidadeRecebida;
+  const fator = d => { const { q } = situacaoEm(estado, somarDias(d, -1)); return q > 0 ? (p.dados.tipo === 'grupamento' ? novas / q : (q + novas) / q) : null; };
+  for (let i = 1; i < precos.length; i++) {
+    const [[antes, a], [dia, b]] = [precos[i - 1], precos[i]]; if (dia < inicio || dia > credito || diasEntre(antes, dia) > 5) continue;
+    const k = fator(dia), salto = a / b; if (k && Math.abs(Math.log(k)) > 0.2 && Math.abs(Math.log(salto / k)) < 0.15) return { data: dia, preco: true };
+  }
+  const redonda = k => k && [k, 1 / k].some(x => x > 1.5 && Math.abs(x - Math.round(x)) < 1e-6); if (redonda(fator(credito))) return null;
+  const dia = (estado.fluxos ?? []).filter(x => x.tipo === 'compra' && x.data >= inicio && x.data < credito).map(x => x.data).reverse().find(d => redonda(fator(d)));
+  return dia ? { data: dia } : null;
 }
 
 /** Uma liquidação cujo negócio já está na carteira não precisa de revisão. Compara o total do papel no dia do negócio. */
@@ -189,7 +226,7 @@ function compararSaldos(propostas, simulada) {
   }
 }
 
-const usavel = (p, destino) => p.destino === destino && p.ativoId && !p.erros.length && !p.falhas.length && !p.duplicata && p.manual !== false && !((p.liquidacao || p.antiga) && p.manual == null);
+const usavel = (p, destino) => p.destino === destino && p.ativoId && !p.erros.length && !p.falhas.length && !p.duplicata && p.manual !== false && !((p.liquidacao || p.antiga || p.subscricao) && p.manual == null);
 const registro = p => ({ ...p.dados, id: `proposta-${p.n}`, ativoId: p.ativoId });
 
 const liquido = x => x.valorBruto - (x.imposto || 0);
@@ -206,7 +243,7 @@ function parecida(p, { operacoes, proventos, eventos = [], aoAchar = () => {} })
   const d = p.dados;
   // O extrato usa o dia do crédito; o formulário e a brapi, a data ex. São poucos dias de diferença para o mesmo evento.
   if (p.destino === 'evento') {
-    const e = eventos.find(x => x.ativoId === p.ativoId && x.tipo === d.tipo && Math.abs(diasEntre(x.data, d.data)) <= 5);
+    const e = eventos.find(x => x.ativoId === p.ativoId && x.tipo === d.tipo && (Math.abs(diasEntre(x.data, d.data)) <= 5 || (d.creditadoEm && x.creditadoEm === d.creditadoEm)));
     if (e) return `Já existe ${NOME_DO_EVENTO[e.tipo] ?? 'este evento'} de ${dataBR(e.data)}${e.para ? `, de ${qtdBR(e.de)} para ${qtdBR(e.para)}` : e.percentual ? `, de ${qtdBR(e.percentual)}%` : ''}. O extrato usa o dia do crédito, que vem depois da data ex. Marque só se for outro.`;
   }
   if (p.destino === 'operacao') {
