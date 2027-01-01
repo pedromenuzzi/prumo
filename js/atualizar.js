@@ -155,7 +155,7 @@ async function atualizarIndices(series, falhou) {
   const inicio = lista('operacao').map(o => o.data).sort()[0]; if (!inicio) return;
   await Promise.all([['IX:CDI', 12, 10], ['IX:IPCA', 433, 40]].map(async ([id, codigo, antes]) => {
     const datas = Object.keys(estado.series.get(id)?.pontos ?? {}).sort(), precisa = somarDias(inicio, -antes), tem = datas.length && diasEntre(precisa, datas[0]) <= antes;
-    try { series[id] = await serieDoBC(codigo, tem ? somarDias(datas.at(-1), -antes) : precisa, hoje()); } catch (e) { falhou(id, e); }
+    try { series[id] = await serieDoBC(codigo, tem ? somarDias(datas.at(-1), -antes) : precisa, hoje()); } catch (e) { if (e.codigo !== 304 || !tem) falhou(id, e); } // 304 é "não mudou": com a série já guardada, não há o que avisar
   }));
 }
 /** Preços do Tesouro desde a primeira compra. O arquivo traz todos os títulos: o pedido só mostra os anos, não o que você tem. */
