@@ -5,6 +5,7 @@
 //   bonificação   entram ações novas pelo custo unitário atribuído pela empresa
 //   amortização   devolve capital: reduz o custo; o que passar do custo vira resultado realizado
 //   troca         o custo inteiro migra para o novo código
+//   provento      soma ao total recebido; `mantidas` guarda a parte das ações que ainda estão na carteira, e cai com as vendas como o custo
 //   descoberto    autoriza vender mais do que se tem. A posição fica negativa, com o valor recebido como custo negativo,
 //                 e a compra que a zera realiza a diferença. Sem este evento, venda sem saldo é tratada como erro.
 import * as f from '../formato.js';
@@ -29,7 +30,7 @@ export function calcular({ ativos, operacoes = [], eventos = [], proventos = [],
     if (!porAtivo.has(id)) {
       porAtivo.set(id, {
         id, ativo: ativos.get(id), q: 0, custo: 0, custoBRL: 0, realizado: 0, realizadoBRL: 0, taxasBRL: 0,
-        proventosBRL: 0, proventos: 0, bonificadoBRL: 0, descoberto: false, vendas: [], rendas: [], bonificacoes: [], linha: [], passos: [], alertas: [], fluxos: []
+        proventosBRL: 0, proventos: 0, bonificadoBRL: 0, descoberto: false, vendas: [], rendas: [], mantidas: [], bonificacoes: [], linha: [], passos: [], alertas: [], fluxos: []
       });
     }
     return porAtivo.get(id);
@@ -83,7 +84,7 @@ export function calcular({ ativos, operacoes = [], eventos = [], proventos = [],
       if (qtd > ZERO) {
         const parte = Math.min(1, qtd / e.q), custoSaida = e.custo * parte, custoSaidaBRL = e.custoBRL * parte;
         const recebido = qtd * r.preco - taxas, resultado = recebido - custoSaida, resultadoBRL = recebido * fx - custoSaidaBRL;
-        e.q -= qtd; e.custo -= custoSaida; e.custoBRL -= custoSaidaBRL;
+        e.q -= qtd; e.custo -= custoSaida; e.custoBRL -= custoSaidaBRL; e.mantidas = parte < 1 ? e.mantidas.map(x => ({ ...x, brl: x.brl * (1 - parte) })) : [];
         if (Math.abs(e.q) < ZERO) { e.q = 0; e.custo = 0; e.custoBRL = 0; }
         e.realizado += resultado; e.realizadoBRL += resultadoBRL; e.taxasBRL += taxas * fx;
         e.vendas.push({ data, id: r.id, resultado, resultadoBRL });
@@ -111,7 +112,7 @@ export function calcular({ ativos, operacoes = [], eventos = [], proventos = [],
       const destino = doAtivo(r.destinoId);
       const { q, custo, custoBRL } = e;
       if (Math.abs(q) > ZERO && destino.ativo) {
-        destino.q += q * r.para / r.de; destino.custo += custo; destino.custoBRL += custoBRL;
+        destino.q += q * r.para / r.de; destino.custo += custo; destino.custoBRL += custoBRL; destino.mantidas.push(...e.mantidas); e.mantidas = [];
         e.q = 0; e.custo = 0; e.custoBRL = 0;
         e.fluxos.push({ data, tipo, orig: -custo, brl: -custoBRL });
         destino.fluxos.push({ data, tipo, orig: custo, brl: custoBRL });
@@ -134,6 +135,8 @@ export function calcular({ ativos, operacoes = [], eventos = [], proventos = [],
         passo(`Amortização de ${f.moeda(valor, cod)}: devolve capital e reduz o custo.`);
       } else {
         e.proventos += valor; e.proventosBRL += valor * fx;
+        // Quem vendeu entre a data-com e o pagamento recebeu também pelas ações que já saíram.
+        const base = r.quantidade || (r.dataCom && situacaoEm(e, r.dataCom).q) || e.q; if (e.q > ZERO) e.mantidas.push({ data, brl: valor * fx * Math.min(1, e.q / base) });
         e.rendas.push({ data, id: r.id, brl: valor * fx });
       }
     }

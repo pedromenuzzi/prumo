@@ -25,7 +25,7 @@ export const montar = () => html`<div class="pilha">
       <li><b>Bonificação</b>: as ações novas entram pelo custo atribuído que a empresa divulga. Sem esse valor, entram com custo zero.</li>
       <li><b>Amortização</b>: é devolução de capital. Reduz o custo e não conta como renda.</li>
       <li><b>Troca de código ou incorporação</b>: o custo inteiro passa para o novo código, na proporção informada.</li>
-      <li><b>Rentabilidade de cada posição</b>: valorização mais os proventos recebidos desde que a posição atual foi aberta, sobre o custo, em reais. Em posições vendidas em parte, os proventos das ações já vendidas também contam.</li>
+      <li><b>Rentabilidade de cada posição</b>: valorização mais os proventos das ações que você ainda tem, sobre o custo delas, em reais. Quando você vende uma parte, a mesma parte dos proventos sai da conta. O total recebido continua em Proventos.</li>
       <li><b>Por cotas em uma classe</b>: conta também os ativos que você já vendeu.</li>
       <li><b>Lucro total</b>: valorização do que você tem, resultado das vendas, proventos e bonificações, desde o início.</li>
       <li><b>Tesouro Direto</b>: usa o preço de resgate do Tesouro Nacional, publicado no dia útil seguinte; por isso o ganho de cada dia entra com um dia de atraso. O valor é bruto: imposto de renda e taxa de custódia não são descontados. No extrato da B3, a data é a da entrada do título na conta, um dia útil depois do pedido.</li>

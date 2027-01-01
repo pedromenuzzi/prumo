@@ -59,9 +59,8 @@ export function posicao(e, precos, dia) {
     }
   }
   p.frescor = frescor(cot, ativo, dia);
-  // Rentabilidade da posição: o que ela valorizou mais os proventos recebidos desde que foi aberta, sobre o custo.
-  const zerou = e.linha.findLastIndex(x => Math.abs(x.q) < 1e-8), aberta = e.linha[zerou + 1]?.data ?? '';
-  p.proventosBRL = e.rendas.reduce((s, x) => s + (x.data >= aberta ? x.brl : 0), 0);
+  // Rentabilidade da posição: o que ela valorizou mais os proventos das ações que ainda estão nela, sobre o custo.
+  p.proventosBRL = fin(soma(e.mantidas, 'brl'));
   p.retornoBRL = p.ganhoBRL == null ? null : p.ganhoBRL + p.proventosBRL; p.retornoPct = p.retornoBRL == null || !(custoBRL > 0) ? null : p.retornoBRL / custoBRL;
   return p;
 }

@@ -64,7 +64,7 @@ export function montar() {
   return html`<div class="pilha">${cabeca}
     <section class="quadros" aria-label="Resumo dos proventos">
       ${quadro('Média por mês', f.moeda(total12 / 12), { ajuda: 'O total dos últimos 12 meses dividido por 12.', itens: [['Últimos', '12 meses']] })}
-      ${quadro('Total', f.moeda(total12), { obs: '12 meses', ajuda: 'O que já caiu na conta neste e nos 11 meses anteriores, sem o imposto.', itens: [['Do investido', v.custo > 0 ? f.pct(total12 / v.custo) : '—']] })}
+      ${quadro('Total', f.moeda(total12), { obs: '12 meses', ajuda: 'O que já caiu na conta neste e nos 11 meses anteriores, sem o imposto.|Do investido conta só os proventos das ações que você ainda tem, sobre o que pagou por elas.', itens: [['Do investido', v.custo > 0 ? f.pct(soma(v.posicoes.flatMap(p => p.estado.mantidas.filter(x => x.data >= de12))) / v.custo) : '—']] })}
       ${quadro('Total da carteira', f.moeda(soma(renda)), { itens: [['Desde', renda.length ? f.data(renda.map(p => p.dataPagamento).sort()[0]) : '—'], ...(amort.length ? [['Capital devolvido', f.moeda(soma(amort))]] : [])] })}
       ${quadro('A receber', f.moeda(soma(anunciados)), { ajuda: 'Pagamentos que as empresas já anunciaram, com o imposto do JCP descontado. Só entram nos totais depois de recebidos.', itens: anunciados.length ? [['Pagamentos', anunciados.length], ['Próximo', f.data(anunciados.map(p => p.dataPagamento).sort()[0])]] : [['Anunciados', semFonte.length ? 'nenhum encontrado' : 'nenhum']] })}</section>
     <div class="duas dois-tercos"><section class="cartao"><header><h2>Evolução dos proventos</h2>${segmentos('modoProventos', modo, [['doze', '12 meses'], ['futuros', 'Próximos'], ['anos', 'Por ano']], 'Período do gráfico')}</header>

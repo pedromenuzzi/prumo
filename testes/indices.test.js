@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ATIVOS, compra, venda, provento, serie, montar, perto } from './apoio.js';
+import { ATIVOS, compra, venda, evento, provento, serie, montar, perto } from './apoio.js';
 import { INDICES, variacaoDoIndice } from '../js/motor/indices.js';
 import { Precos } from '../js/motor/precos.js';
 import { acumulada, composicaoEm, perimetroDeTitulos, periodo } from '../js/motor/rentabilidade.js';
@@ -57,4 +57,21 @@ test('por cotas de um ativo sem fechamentos: usa os preços das operações e av
   const m = montar({ operacoes: [compra('B3:FFFF11', '2025-01-02', 1, 100), compra('B3:FFFF11', '2025-02-03', 1, 110)], series: { 'B3:FFFF11': serie({ '2025-03-31': 121 }) } }), v = { precos: m.precos, dia: '2025-03-31', trocas: [] };
   const c = porCotas(v, m.estados); assert.equal(c.aprox, true);
   perto(assert, c.valor, 121 / 100 - 1); // a segunda compra não pode diluir o que a primeira já tinha rendido
+});
+
+test('rentabilidade depois de venda parcial: contam só os proventos das ações que ficaram', () => {
+  const A = 'B3:AAAA3', B = 'B3:BBBB4', dia = '2025-06-30', s = { [A]: serie({ '2025-06-30': 60 }), [B]: serie({ '2025-06-30': 60 }) }, pos = (x, id = A) => posicao(x.calc.get(id), x.precos, dia);
+  const base = [compra(A, '2025-01-10', 1000, 60)], div = provento('dividendo', A, '2025-03-10', 3000);
+  let p = pos(montar({ series: s, operacoes: [...base, venda(A, '2025-04-10', 900, 60)], proventos: [div] }));
+  perto(assert, p.proventosBRL, 300); perto(assert, p.retornoPct, 0.05); // antes dava 50%
+  perto(assert, pos(montar({ series: s, operacoes: base, proventos: [div] })).retornoPct, 0.05); // vender parte não muda a rentabilidade do que ficou
+  // Vendeu entre a data-com e o pagamento: o extrato diz sobre quantas ações o valor foi pago.
+  p = pos(montar({ series: s, operacoes: [...base, venda(A, '2025-03-05', 900, 60)], proventos: [{ ...div, quantidade: 1000 }] })); perto(assert, p.retornoPct, 0.05);
+  p = pos(montar({ series: s, operacoes: [...base, venda(A, '2025-03-05', 900, 60)], proventos: [{ ...div, dataCom: '2025-03-01' }] })); perto(assert, p.retornoPct, 0.05);
+  // Zerou e recomprou: a posição nova começa sem os proventos da antiga, mesmo os pagos depois da venda.
+  p = pos(montar({ series: s, operacoes: [...base, venda(A, '2025-03-05', 1000, 60), compra(A, '2025-05-05', 10, 60)], proventos: [div] })); perto(assert, p.retornoPct, 0);
+  // Troca de código: o custo migra, e os proventos dele também.
+  const t = montar({ series: s, operacoes: base, proventos: [div], eventos: [evento('troca', A, '2025-05-02', { destinoId: B, de: 1, para: 1 })] }); perto(assert, pos(t, B).retornoPct, 0.05);
+  assert.deepEqual(t.calc.get(B).mantidas, [{ data: '2025-03-10', brl: 3000 }]);
+  perto(assert, t.calc.get(A).proventosBRL, 3000); // o total recebido continua inteiro
 });
