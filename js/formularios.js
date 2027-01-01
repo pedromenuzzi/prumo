@@ -79,7 +79,7 @@ function ligarSeletor(form, inicial, aoMudar = () => {}) {
     }
   };
   const escolher = a => { escolhido = a; entrada.value = a.ticker; mercado.value = a.mercado; abrir(false); mostrar(); aoMudar(a); };
-  const listar = l => { opcoes = l; caixa.innerHTML = l.length ? l.map((a, i) => html`<button type="button" role="option" data-i="${i}"><b>${a.ticker}</b> <span class="mini suave">${a.bolsa ?? CLASSES[a.classe]}</span><small>${a.nome}</small></button>`).join('') : html`<p>Nada encontrado. Digite o código completo.</p>`; abrir(true); };
+  const listar = l => { opcoes = l; caixa.innerHTML = l.length ? l.map((a, i) => html`<button type="button" role="option" tabindex="-1" data-i="${i}"><b>${a.ticker}</b> <span class="mini suave">${a.bolsa ?? CLASSES[a.classe]}</span><small>${a.nome}</small></button>`).join('') : html`<p>Nada encontrado. Digite o código completo.</p>`; abrir(true); };
   const procurar = () => {
     const q = f.semAcento(entrada.value.trim()).toUpperCase(), m = mercado.value; if (!q) return abrir(false);
     const meus = lista('ativo').filter(a => a.mercado === m && (a.ticker.startsWith(q) || f.semAcento(a.nome ?? '').toUpperCase().includes(q)));
@@ -112,6 +112,8 @@ function ligarSeletor(form, inicial, aoMudar = () => {}) {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); marcado = (marcado + (e.key === 'ArrowDown' ? 1 : -1) + n) % n; [...caixa.children].forEach((x, i) => x.setAttribute('aria-selected', i === marcado)); caixa.children[marcado]?.scrollIntoView({ block: 'nearest' }); }
     else if (e.key === 'Enter' && marcado >= 0) { e.preventDefault(); escolher(opcoes[marcado]); }
     else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); abrir(false); }
+    // Tab segue para o próximo campo: aceita a sugestão marcada, se houver, e o texto digitado é resolvido ao sair.
+    else if (e.key === 'Tab') { const a = opcoes[marcado]; abrir(false); if (a) setTimeout(() => escolher(a)); }
   });
   caixa.addEventListener('pointerdown', e => e.preventDefault());
   caixa.addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) escolher(opcoes[+b.dataset.i]); });
