@@ -234,6 +234,15 @@ test('JCP: bruto pela alíquota quando o unitário vem arredondado; dividendo n�
   assert.deepEqual([ps[2].dados.valorBruto, ps[2].dados.imposto], [7.18, 0]);
 });
 
+test('evento que já existe a poucos dias fica desmarcado e diz qual é', () => {
+  const c = carteira([compra('B3:AAAA3', '2024-03-05', 100, 50)], { eventos: [{ id: 'e', tipo: 'desdobramento', ativoId: 'B3:AAAA3', data: '2024-04-16', de: 1, para: 2 }] });
+  const linha = (data, tipo = 'Desdobro') => [['Credito', data, tipo, 'AAAA3 - EMPRESA A', 'INTER DISTRIBUIDORA DE TITULOS E VALORES MOBILIARIOS LTDA', 100, '-', '-']];
+  const [p] = conferir(mov(linha('18/04/2024')), c);
+  assert.equal(p.incluir, false); assert.match(p.duplicata, /desdobramento de 16\/04\/2024, de 1 para 2/); assert.deepEqual(p.checagens, []);
+  p.manual = true; conferir([p], c); assert.equal(p.incluir, true); assert.match(p.checagens[0], /200 viraram 300/); // a pessoa disse que é outro
+  assert.equal(conferir(mov(linha('22/04/2024')), c)[0].duplicata, null); // seis dias depois
+  assert.equal(conferir(mov(linha('18/04/2024', 'Bonificação em Ativos')), c)[0].duplicata, null); // outro tipo
+});
 test('bonificação sem custo no extrato pede o valor atribuído', () => {
   const ps = conferir(mov([['Credito', '28/11/2025', 'Bonificação em Ativos', 'AAAA3 - EMPRESA A', INST, 4, '-', '-']]), carteira([op('compra', 'AAAA3', '2024-01-02', 10, 40)]));
   assert.equal(ps[0].dados.percentual, 40); assert.match(ps[0].avisos.join(), /custo atribuído/); assert.equal(ps[0].incluir, true);

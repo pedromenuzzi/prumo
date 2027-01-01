@@ -50,7 +50,7 @@ export function conferir(propostas, { ativos, operacoes, eventos, proventos, pre
     if (d.externoId && externos.has(d.externoId)) p.duplicata = 'Já importado antes (mesmo identificador do banco).';
     else if ((existentes.get(k) ?? 0) + (d.status === 'anunciado' ? existentes.get(`${k}|anunciado`) ?? 0 : 0) >= noArquivo) p.duplicata = 'Já existe um lançamento idêntico na carteira.';
     else if (noArquivo > 1 && !p.banco) p.duplicata = 'Linha idêntica a outra deste arquivo. Marque se foram dois negócios iguais.';
-    else if (!p.banco) p.duplicata = parecida(p, { operacoes, proventos });
+    else if (!p.banco) p.duplicata = parecida(p, { operacoes, proventos, eventos });
   }
 
   // Proporção de desdobramentos e bonificações a partir da posição do dia anterior, na ordem cronológica.
@@ -67,6 +67,7 @@ export function conferir(propostas, { ativos, operacoes, eventos, proventos, pre
     if (!(q > 0)) { p.falhas.push(`Não há posição de ${p.dados.ticker} antes de ${dataBR(p.dados.data)} para calcular a proporção. Importe antes as compras.`); continue; }
     if (p.dados.tipo === 'bonificacao') p.dados.percentual = novas / q * 100;
     else Object.assign(p.dados, { de: q, para: p.dados.tipo === 'desdobramento' ? q + novas : novas });
+    if (p.duplicata && !p.manual) continue; // a conta só interessa se a pessoa disser que é outro evento
     p.checagens.push(p.dados.tipo === 'bonificacao' ? `Calculado: ${qtdBR(novas)} novas sobre ${qtdBR(q)} em carteira.` : `Calculado pela sua posição: ${qtdBR(q)} viraram ${qtdBR(p.dados.para)}.`);
   }
 
@@ -200,8 +201,14 @@ function completar(p, anuncios) {
   if (!d.imposto && o.imposto) { d.imposto = o.imposto; d.valorBruto = Math.round((v + o.imposto) * 100) / 100; }
 }
 
-function parecida(p, { operacoes, proventos, aoAchar = () => {} }) {
+const NOME_DO_EVENTO = { desdobramento: 'o desdobramento', grupamento: 'o grupamento', bonificacao: 'a bonificação', troca: 'a troca de código', descoberto: 'a venda a descoberto' };
+function parecida(p, { operacoes, proventos, eventos = [], aoAchar = () => {} }) {
   const d = p.dados;
+  // O extrato usa o dia do crédito; o formulário e a brapi, a data ex. São poucos dias de diferença para o mesmo evento.
+  if (p.destino === 'evento') {
+    const e = eventos.find(x => x.ativoId === p.ativoId && x.tipo === d.tipo && Math.abs(diasEntre(x.data, d.data)) <= 5);
+    if (e) return `Já existe ${NOME_DO_EVENTO[e.tipo] ?? 'este evento'} de ${dataBR(e.data)}${e.para ? `, de ${qtdBR(e.de)} para ${qtdBR(e.para)}` : e.percentual ? `, de ${qtdBR(e.percentual)}%` : ''}. O extrato usa o dia do crédito, que vem depois da data ex. Marque só se for outro.`;
+  }
   if (p.destino === 'operacao') {
     const o = operacoes.find(x => x.ativoId === p.ativoId && x.tipo === d.tipo && Math.abs(x.quantidade - d.quantidade) < 1e-6 && Math.abs(diasEntre(x.data, d.data)) <= 5 && Math.abs(x.preco / d.preco - 1) < 0.01);
     if (o) return `Parecida com a ${o.tipo} de ${qtdBR(o.quantidade)} em ${dataBR(o.data)}.`;
