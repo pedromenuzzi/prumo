@@ -19,7 +19,7 @@ export function gerarDemo(dia = hoje()) {
   series['IX:CDI'] = Object.fromEntries(uteis.map(d => [d, [.045, 'demo', 0]]));
   // Desdobramento de 1 para 2 em DMBK4, no meio da história: o preço bruto cai pela metade.
   const dataSplit = uteis[Math.floor(uteis.length * .55)]; for (const d of uteis) if (d >= dataSplit) series['B3:DMBK4'][d][0] = +(series['B3:DMBK4'][d][0] / 2).toFixed(2);
-  const util = d => { while (!series['FX:USD'][d]) d = somarDias(d, -1); return d < inicio ? uteis[0] : d; }, preco = (id, d) => series[id][d][0], rec = { ativo, operacao: [], evento: [], provento: [], caixa: [], preferencia: [] }; let n = 0;
+  const util = d => { while (!series['FX:USD'][d]) d = somarDias(d, -1); return d < inicio ? uteis[0] : d; }, preco = (id, d) => series[id][d][0], rec = { ativo, operacao: [], evento: [], provento: [], caixa: [], preferencia: [], plano: [] }; let n = 0;
   const por = (t, x) => rec[t].push({ id: `demo-${++n}`, criadoEm: agora, atualizadoEm: agora, origem, ...x });
   const op = (tipo, ticker, mes, dd, quantidade, conta = 'Corretora Demo') => { const a = ativo.find(x => x.ticker === ticker), data = util(somarDias(somarMeses(inicio, mes), dd)); if (data > dia) return; const p = preco(a.id, data); por('operacao', { tipo, ativoId: a.id, data, quantidade, preco: p, taxas: a.mercado === 'B3' ? +(quantidade * p * .0003).toFixed(2) : 0, conta: a.mercado === 'B3' ? conta : 'Demo Global' }); };
   op('compra', 'DMEN3', 0, 4, 200); op('compra', 'DMLG11', 0, 9, 30); op('compra', 'DMBK4', 1, 6, 150); op('compra', 'DMIB11', 2, 11, 40); op('compra', 'DMUS', 3, 8, 6); op('compra', 'DMVJ3', 4, 5, 300); op('compra', 'DMSH11', 5, 12, 45); op('compra', 'DMEN3', 7, 3, 100); op('compra', 'DMTC34', 8, 14, 60); op('compra', 'DMUS', 11, 7, 5.5); op('compra', 'DMLG11', 13, 10, 25);
@@ -36,6 +36,8 @@ export function gerarDemo(dia = hoje()) {
   prov('dividendo', 'B3:DMEN3', somarDias(dia, 38), .022, 0, 'anunciado'); prov('jcp', 'B3:DMBK4', somarDias(dia, 24), .012, .175, 'anunciado');
   por('caixa', { tipo: 'saldo', data: dia, moeda: 'BRL', valor: 1840.55, conta: 'Corretora Demo' });
   for (const a of ativo) { const [ant, ult] = uteis.slice(-2); cotacoes[a.id] = { preco: preco(a.id, ult), anterior: preco(a.id, ant), data: ult, dataHora: null, consultadoEm: agora, fonte: 'demo', moeda: a.moeda }; }
+  const plano = (id, prioridade, folga, nota) => rec.plano.push({ id, prioridade, teto: folga == null ? undefined : +(cotacoes[id].preco * folga).toFixed(2), nota, criadoEm: `${agora.slice(0, -2)}${rec.plano.length}Z`, atualizadoEm: agora, origem });
+  plano('B3:DMEN3', 35, 1.14, 'Exemplo de anotação: empresa de energia com receita previsível. Rever se a dívida crescer.'); plano('B3:DMBK4', 25, 1.03); plano('B3:DMLG11', 20, .95, 'Exemplo: só comprar mais se voltar para baixo do teto.'); plano('B3:DMIB11', 10); plano('B3:DMVJ3', undefined, .8, 'Exemplo de ativo que não está na carteira, só em observação.');
   return { pacote: { formato: 'prumo-backup', versao: 1, registros: rec, excluidos: {}, series }, cotacoes };
 }
 export async function entrarNaDemo() {

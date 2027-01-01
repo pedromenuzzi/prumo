@@ -61,6 +61,7 @@ export function voltarAo(local, j, agora = new Date().toISOString()) {
   // Um instante depois de tudo o que já existe, mesmo que um dos aparelhos esteja com o relógio adiantado.
   const quando = ultima < agora ? agora : new Date(new Date(ultima).getTime() + 1).toISOString();
   for (const [tipo, daqui] of Object.entries(local.registros)) {
+    if (tipo === 'plano' && !j.registros.plano) { registros.plano = [...daqui.values()]; continue; } // backup de antes dos planos: os daqui ficam
     registros[tipo] = (j.registros[tipo] ?? []).map(r => (daqui.get(r.id)?.atualizadoEm === r.atualizadoEm ? r : { ...r, atualizadoEm: quando }));
     const ficam = new Set(registros[tipo].map(r => r.id)); for (const id of ficam) delete excluidos[`${tipo}/${id}`];
     if (!['ativo', 'preferencia'].includes(tipo)) for (const id of daqui.keys()) if (!ficam.has(id)) excluidos[`${tipo}/${id}`] = quando;

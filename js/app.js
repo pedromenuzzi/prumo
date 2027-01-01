@@ -15,12 +15,14 @@ import * as ativo from './telas/ativo.js';
 import * as operacoes from './telas/operacoes.js';
 import * as rentabilidade from './telas/rentabilidade.js';
 import * as proventos from './telas/proventos.js';
+import * as aportes from './telas/aportes.js';
+import { vigiar, cruzaram } from './planos.js';
 import * as importar from './telas/importar.js';
 import * as ajustes from './telas/ajustes.js';
 import * as metodos from './telas/metodos.js';
 
-const TELAS = { painel, posicoes, ativo, operacoes, rentabilidade, proventos, importar, ajustes, metodos };
-const NAV = [['painel', 'Painel'], ['posicoes', 'Posições', 'carteira'], ['rentabilidade', 'Rentabilidade'], ['proventos', 'Proventos'], ['operacoes', 'Operações'], ['importar', 'Importar'], ['ajustes', 'Ajustes']];
+const TELAS = { painel, posicoes, ativo, operacoes, rentabilidade, proventos, aportes, importar, ajustes, metodos };
+const NAV = [['painel', 'Painel'], ['posicoes', 'Posições', 'carteira'], ['rentabilidade', 'Rentabilidade'], ['proventos', 'Proventos'], ['aportes', 'Aportes'], ['operacoes', 'Operações'], ['importar', 'Importar'], ['ajustes', 'Ajustes']];
 const DONA = { ativo: 'posicoes', metodos: 'ajustes' };
 const $ = id => document.getElementById(id);
 const rota = (hash = location.hash) => { const [nome, ...params] = hash.replace(/^#\/?/, '').split('/'); return { nome: TELAS[nome] ? nome : 'painel', params }; };
@@ -67,6 +69,8 @@ document.addEventListener('click', e => {
   // Tocar na aba em que você já está: sobe ao topo; se já está no topo, refaz a entrada.
   if (a.closest('#abas, #lateral') && a.getAttribute('href') === location.hash) { e.preventDefault(); if (scrollY > 4) scrollTo({ top: 0, behavior: parado() ? 'auto' : 'smooth' }); else rever(); }
 });
+/** Ponto no menu: um preço cruzou o teto e a pessoa ainda não viu. */
+const sinalDe = r => (r === 'aportes' && cruzaram().length ? html`<i class="sinal"><span class="so-leitor">: há preço que cruzou o teto</span></i>` : '');
 /** Mostra de novo a entrada da tela atual, sem sair dela. */
 function rever() { if (!COM_GRAFICOS.has(rota().nome) || document.querySelector('dialog[open]')) return; revisita = true; recontar(); desenhar(); }
 
@@ -82,9 +86,9 @@ function desenhar() {
   $('topo').innerHTML = html`${voltar ? html`<a class="redondo voltar ${nome === 'operacoes' ? 'so-abas' : ''}" href="${voltar}" aria-label="Voltar">${icone('voltar')}</a>` : ''}<h1 tabindex="-1">${titulo}</h1>${COM_FILTROS.has(nome) && lista('ativo').length ? html`<button class="redondo so-celular ${filtro.mercado || filtro.classe || filtro.conta ? 'ligado' : ''}" data-acao="abrirFiltros" aria-label="Filtrar">${icone('filtro')}</button>` : ''}<button class="redondo" data-acao="atualizar" aria-label="Atualizar cotações" title="Atualizar cotações" aria-busy="${String(ocupado)}">${icone('girar')}</button><button class="redondo primario" data-acao="novo" aria-label="Registrar" title="Registrar">${icone('soma')}</button>`;
   const acaoMenu = recolhido ? 'Abrir menu' : 'Recolher menu', rede = navigator.onLine ? '' : 'Sem internet. Seus dados continuam aqui.';
   $('app').classList.toggle('recolhido', recolhido);
-  $('lateral').innerHTML = html`<div class="marca"><img src="icones/icone-192.png" alt=""><span class="rot">Prumo</span><button class="recolher" data-acao="recolherMenu" aria-expanded="${String(!recolhido)}" aria-controls="lateral" aria-label="${acaoMenu}" title="${acaoMenu}">${icone('menu')}</button></div>${NAV.map(([r, t, i]) => html`<a class="nav" href="#/${r}" ${recolhido ? html`title="${t}"` : ''} ${r === dona ? html`aria-current="page"` : ''}>${icone(i ?? r)}<span class="rot">${t}</span></a>`)}<p class="rodape" title="${rede}">${rede && recolhido ? icone('alerta') : ''}<span class="rot">${rede || 'Dados salvos neste aparelho'}</span></p>`;
+  $('lateral').innerHTML = html`<div class="marca"><img src="icones/icone-192.png" alt=""><span class="rot">Prumo</span><button class="recolher" data-acao="recolherMenu" aria-expanded="${String(!recolhido)}" aria-controls="lateral" aria-label="${acaoMenu}" title="${acaoMenu}">${icone('menu')}</button></div>${NAV.map(([r, t, i]) => html`<a class="nav" href="#/${r}" ${recolhido ? html`title="${t}"` : ''} ${r === dona ? html`aria-current="page"` : ''}>${icone(i ?? r)}<span class="rot">${t}</span>${sinalDe(r)}</a>`)}<p class="rodape" title="${rede}">${rede && recolhido ? icone('alerta') : ''}<span class="rot">${rede || 'Dados salvos neste aparelho'}</span></p>`;
   const naAba = ['operacoes', 'importar'].includes(dona) ? 'ajustes' : dona;
-  $('abas').innerHTML = html`${[...NAV.slice(0, 4), ['ajustes', 'Mais', 'mais']].map(([r, t, i]) => html`<a href="#/${r}" ${r === naAba ? html`aria-current="page"` : ''}>${icone(i ?? r)}${t}</a>`)}`;
+  $('abas').innerHTML = html`${[...NAV.slice(0, 5), ['ajustes', 'Mais', 'mais']].map(([r, t, i]) => html`<a href="#/${r}" ${r === naAba ? html`aria-current="page"` : ''}>${icone(i ?? r)}${t}${sinalDe(r)}</a>`)}`;
   try { conteudo.innerHTML = html`${demo() ? html`<div class="demo" style="margin-bottom:14px"><span>Demonstração: ativos, preços e valores fictícios</span><button data-acao="sairDemo">Usar meus dados</button></div>` : ''}${tela.montar(params)}`; }
   catch (e) { console.error(e); conteudo.innerHTML = html`<div class="cartao vazio"><h2>Não foi possível montar esta tela</h2><p>${e.message}</p><p>Seus dados continuam salvos. Você pode fazer um backup em Ajustes.</p><a class="botao" href="#/ajustes/backup">Ir para backup</a></div>`; }
   ligarGraficos(conteudo, nova); contar(conteudo, nome + params.join('/')); tela.aposMontar?.(conteudo);
@@ -146,7 +150,7 @@ async function buscarDoBanco(c, valida) {
 }
 const sincronizarSe = () => { if (estado.meta.sincronia && navigator.onLine) rodarSincronia()?.catch(e => console.warn(e.message)); };
 /** Muda só quando os lançamentos mudam; preços e chaves não disparam envio. */
-const resumoDosDados = () => ['operacao', 'provento', 'evento', 'caixa', 'ativo', 'preferencia'].map(t => { let m = ''; for (const r of lista(t)) if (r.atualizadoEm > m) m = r.atualizadoEm; return `${lista(t).length}${m}`; }).join('|') + estado.excluidos.size;
+const resumoDosDados = () => ['operacao', 'provento', 'evento', 'caixa', 'ativo', 'preferencia', 'plano'].map(t => { let m = ''; for (const r of lista(t)) if (r.atualizadoEm > m) m = r.atualizadoEm; return `${lista(t).length}${m}`; }).join('|') + estado.excluidos.size;
 let assinaturaSalva = '';
 
 async function comecar() {
@@ -154,7 +158,7 @@ async function comecar() {
   // O que outra aba grava aparece aqui também. Espera um instante, porque as gravações costumam vir em sequência.
   let espera; aoMudarEmOutraAba(() => { clearTimeout(espera); espera = setTimeout(() => reler().then(() => acoes.reverImportacao()).catch(e => console.warn(e)), 150); });
   assinar(() => {
-    acoes.redesenhar(); const agora = resumoDosDados();
+    acoes.redesenhar(); vigiar().catch(e => console.warn(e)); const agora = resumoDosDados();
     if (agora !== assinaturaSalva && !demo() && !sincronizando) { assinaturaSalva = agora; navigator.storage?.persist?.(); clearTimeout(relogio); relogio = setTimeout(sincronizarSe, 6000); }
   });
   addEventListener('hashchange', navegar); addEventListener('online', () => { acoes.redesenhar(); renovar(); }); addEventListener('offline', acoes.redesenhar);
@@ -163,7 +167,7 @@ async function comecar() {
   document.addEventListener('visibilitychange', () => { if (document.hidden) { saida = Date.now(); return; } if (saida && Date.now() - saida > 30000) rever(); renovar(); });
   puxarParaAtualizar();
   if (!location.hash) history.replaceState(null, '', '#/painel');
-  desenhar(); renovar();
+  desenhar(); vigiar().catch(e => console.warn(e)); renovar();
 }
 /** App instalado no iPhone: puxar a tela para baixo no topo atualiza as cotações. No navegador, esse gesto já é dele. */
 function puxarParaAtualizar() {

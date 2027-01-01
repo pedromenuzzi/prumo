@@ -7,6 +7,7 @@ import { somarDias, somarMeses, inicioDoMes, diasEntre, diaDaSemana, fimDoMes, m
 import { grafico, tabelaDoGrafico, pizza, faisca, colunasMiudas } from '../graficos.js';
 import { avisoDoBanco } from './importar.js';
 import { avisoDeRepetidos } from './repetidos.js';
+import { avisoDeTeto } from './aportes.js';
 import { filtros, barras, boasVindas, nadaNoFiltro, alertasDaCarteira, ressalva, listar, textoAtualizacao, quadro, botaoAjuda, avisoDeMovimento, pilula, segmentos } from './comum.js';
 
 export const titulo = 'Painel';
@@ -22,7 +23,7 @@ export function montar() {
   const dims = DIM.filter(([k]) => k !== 'moeda' || new Set([...v.posicoes.map(p => p.ativo.moeda), ...v.caixa.itens.map(i => i.moeda)]).size > 1);
   if (v.vazio) return boasVindas();
   if (!v.estados.length && !v.caixa.itens.length) return html`<div class="pilha">${filtros({ periodo: false })}${nadaNoFiltro()}</div>`;
-  return html`<div class="pilha">${filtros({ periodo: false })}${avisoDeMovimento()}${avisoDoBanco()}${avisoDeRepetidos()}${alertasDaCarteira(v)}${resumo(v)}
+  return html`<div class="pilha">${filtros({ periodo: false })}${avisoDeMovimento()}${avisoDoBanco()}${avisoDeRepetidos()}${avisoDeTeto()}${alertasDaCarteira(v)}${resumo(v)}
     <div class="duas dois-tercos">
       <section class="cartao"><header><h2>Evolução do patrimônio</h2>${segmentos('janela', janela, [['a1', '12 meses'], ['inicio', 'Desde o início']], 'Período do gráfico')}</header>${evolucao(v)}</section>
       <section class="cartao"><header><h2>Ativos na carteira</h2></header><div style="margin-bottom:18px">${segmentos('dimensao', dimensao, dims, 'Agrupar por')}</div>${alocacao(v)}</section>

@@ -138,7 +138,7 @@ acoes.restaurar = async (_, el) => {
   if (demo()) return aviso('Saia da demonstração para restaurar um backup.');
   let j; try { j = JSON.parse(await arq.text()); } catch { throw new Error('O arquivo não é um backup válido.'); }
   validarRetrato(j, mapa('ativo'));
-  const tem = ['operacao', 'provento', 'evento', 'caixa'].some(t => lista(t).length), conta = t => j.registros[t]?.length ?? 0;
+  const tem = ['operacao', 'provento', 'evento', 'caixa', 'plano'].some(t => lista(t).length), conta = t => j.registros[t]?.length ?? 0;
   folha({ titulo: 'Restaurar backup', salvar: 'Restaurar', corpo: html`<p>Feito em ${f.dataHora(j.geradoEm)}, com ${conta('operacao')} operações, ${conta('provento')} proventos e ${conta('evento')} eventos.</p>${tem ? campo('O que fazer com os dados deste aparelho', 'modo', { valor: 'juntar', opcoes: [['juntar', 'Juntar: vence a alteração mais recente'], ...(estado.meta.sincronia ? [['todos', 'Substituir em todos os aparelhos'], ['aqui', 'Substituir só neste e desligar a sincronização']] : [['substituir', 'Substituir: apagar os daqui']])], dica: `Para substituir, você guarda antes uma cópia do que está aqui.${estado.meta.sincronia ? ' “Em todos” tira do outro aparelho o que não está no backup.' : ''}` }) : html`<input type="hidden" name="modo" value="juntar">`}`,
     async aoSalvar(d) {
       const trocar = d.modo !== 'juntar';

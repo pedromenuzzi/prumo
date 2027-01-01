@@ -77,6 +77,15 @@ O Tesouro aparece pelo preço de resgate, bruto: imposto de renda e taxa de cust
 
 ETFs de renda fixa não vêm no COTAHIST. A rentabilidade é calculada sem eles, e o Prumo escreve isso ao lado do número. No gráfico de patrimônio, entram pelo custo.
 
+## Aportes e preço teto
+
+- **Dividir aporte:** busque os ativos, dê uma porcentagem de prioridade a cada um e diga quanto vai investir. O app mostra quanto vai para cada empresa e quantas ações inteiras dá para comprar. O ativo não precisa estar na carteira.
+- **Preço teto:** defina o máximo que você pagaria. O app mostra a margem de segurança, que fica negativa quando o preço passa do teto.
+- **Aviso:** quando o preço cruza o teto, aparece uma nota no Painel e um ponto no menu. O app só consulta preços enquanto está aberto, então não há aviso com ele fechado.
+- **Anotação:** cada ativo pode ter um texto seu.
+
+As prioridades, os tetos e as anotações entram no backup e na sincronização. O valor do aporte e os avisos já vistos ficam só em cada aparelho.
+
 ## Notebook e iPhone
 
 - **Por arquivo:** faça o backup em um aparelho e, no outro, use **Restaurar backup › Juntar**. Vence a alteração mais recente de cada lançamento. Importe cada extrato em um aparelho só. Se o mesmo negócio estiver registrado nos dois, o app mostra a lista e pergunta quais são o mesmo, antes de gravar. Vale também para a sincronização pelo GitHub, que espera a resposta sem enviar nem receber nada. Com a sincronização ligada, **Substituir** pergunta se a troca vale para todos os aparelhos ou só para este, que então deixa de sincronizar.

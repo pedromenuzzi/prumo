@@ -26,13 +26,22 @@ export function atualizar(opcoes = {}) {
   if (emCurso) return emCurso.then(r => (opcoes.manual && semPreco() ? atualizar(opcoes) : r));
   return (emCurso = executar(opcoes).finally(() => { emCurso = null; }));
 }
-export const semPreco = () => posicoesAtuais().some(e => Math.abs(e.q) > 1e-8 && e.ativo.mercado === 'B3' && !estado.cotacoes.has(e.ativo.id));
+export const semPreco = () => [...posicoesAtuais().filter(e => Math.abs(e.q) > 1e-8).map(e => e.ativo), ...acompanhados()].some(a => a.mercado === 'B3' && !estado.cotacoes.has(a.id));
+/** Ativos com prioridade ou preço teto em Aportes: precisam de preço mesmo fora da carteira. */
+const acompanhados = () => lista('plano').map(p => mapa('ativo').get(p.id)).filter(Boolean);
+const daLista = (x, consultadoEm, sessao) => ({ preco: x.preco, anterior: x.variacao == null ? null : x.preco / (1 + x.variacao / 100), data: null, sessao, dataHora: null, consultadoEm, fonte: 'lista', moeda: 'BRL' });
+/** Preço de um ativo que acabou de ser escolhido, pela última lista da B3 que já está no aparelho. */
+export async function cotarDoCatalogo(ids) {
+  const c = estado.meta.catalogo; if (!ids.length || !c || demo()) return;
+  const sessao = pregao(new Date(c.consultadoEm), estado.meta.feriados ?? []).data, achados = ids.map(id => [id, c.itens.find(x => `B3:${x.ticker}` === id)]).filter(([, x]) => x?.preco > 0);
+  if (achados.length) await gravarMercado({ cotacoes: Object.fromEntries(achados.map(([id, x]) => [id, daLista(x, c.consultadoEm, sessao)])) });
+}
 
 async function executar({ manual = false } = {}) {
   if (demo()) return { falhas: [], demo: true };
   const falhas = [], cotacoes = {}, series = {}, meta = {};
   const falhou = (id, e) => falhas.push({ id, texto: e.message });
-  const naCarteira = posicoesAtuais().filter(e => Math.abs(e.q) > 1e-8).map(e => e.ativo), daB3 = naCarteira.filter(a => a.mercado === 'B3'), deFora = naCarteira.filter(a => a.mercado !== 'B3' && a.mercado !== 'TD');
+  const naCarteira = posicoesAtuais().filter(e => Math.abs(e.q) > 1e-8).map(e => e.ativo), todos = [...naCarteira, ...acompanhados().filter(a => !naCarteira.some(x => x.id === a.id))], daB3 = todos.filter(a => a.mercado === 'B3'), deFora = todos.filter(a => a.mercado !== 'B3' && a.mercado !== 'TD');
   // Ativo que acabou de chegar, por backup ou sincronia, não espera a meia hora: ele ainda não tem preço nenhum.
   if (!manual && recente(estado.meta.atualizacao?.em, semPreco() ? 1 : 30)) return null;
   const { brapi: token, td: chaveTd } = chaves(), instante = new Date();
@@ -52,13 +61,13 @@ async function executar({ manual = false } = {}) {
         for (const a of daB3) {
           const x = porTicker.get(a.ticker);
           if (!(x?.preco > 0)) { if (!token) falhou(a.id, new Error(`${a.ticker} não está na lista da brapi. Pode ter mudado de código ou saído da bolsa.`)); continue; }
-          cotacoes[a.id] = { preco: x.preco, anterior: x.variacao == null ? null : x.preco / (1 + x.variacao / 100), data: null, sessao: p.data, dataHora: null, consultadoEm: cat.consultadoEm, fonte: 'lista', moeda: 'BRL' };
+          cotacoes[a.id] = daLista(x, cat.consultadoEm, p.data);
           if (p.encerrado) series[a.id] = { [p.data]: [x.preco, 'lista', 0] };
         }
       } catch (e) { falhou(null, e); }
     }
     // Com token, a cotação de cada ativo vem com a hora do negócio. O plano gratuito permite 1.000 consultas por mês.
-    if (token) for (const a of daB3) {
+    if (token) for (const a of naCarteira.filter(x => x.mercado === 'B3')) {
       const antiga = estado.cotacoes.get(a.id);
       if (antiga?.fonte === 'brapi' && recente(antiga.consultadoEm, manual ? 30 : 240)) { cotacoes[a.id] = antiga; continue; }
       try {
@@ -143,6 +152,7 @@ export async function atualizarCambio(series = {}, falhou = () => {}) {
   for (const o of lista('operacao')) usar(ativos.get(o.ativoId)?.moeda, o.data);
   for (const p of lista('provento')) usar(ativos.get(p.ativoId)?.moeda, p.dataPagamento);
   for (const c of lista('caixa')) { usar(c.moeda, c.data); usar(c.moedaDestino, c.data); }
+  for (const a of acompanhados()) usar(a.moeda, hoje());
   await Promise.all(Object.entries(primeira).map(async ([m, d]) => {
     const datas = Object.keys(estado.series.get(`FX:${m}`)?.pontos ?? {}).sort(), precisa = somarDias(d, -10);
     const de = datas.length && diasEntre(precisa, datas[0]) <= 7 ? somarDias(datas.at(-1), -5) : precisa;

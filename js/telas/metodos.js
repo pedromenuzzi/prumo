@@ -37,5 +37,11 @@ export const montar = () => html`<div class="pilha">
     <p>Com o filtro de corretora ligado, o preço médio considera só as operações dela. Se você transferiu papéis entre corretoras, use o filtro “Todas”.</p></div></section>
   <section class="cartao"><header><h2>Variação, rentabilidade e por cotas</h2></header>${diferencaDasRentabilidades()}</section>
   <section class="cartao"><header><h2>Rentabilidade da carteira</h2></header>${explicacaoDosMetodos()}</section>
+  <section class="cartao"><header><h2>Aportes e preço teto</h2></header><div class="texto"><ul>
+      <li><b>Divisão</b>: valor do aporte × prioridade de cada ativo. Se as prioridades somam menos de 100%, o resto fica no caixa; se passam de 100%, o valor é dividido na proporção.</li>
+      <li><b>Quantidade</b>: o que cabe em ações inteiras, pela última cotação. Com “Usar o troco”, a sobra compra mais uma de quem ficou mais longe da parte dela. Taxas não entram.</li>
+      <li><b>Margem de segurança</b>: (preço teto − preço) ÷ preço teto. Positiva, o preço está abaixo do teto; negativa, passou dele.</li>
+      <li><b>Teto pelos dividendos</b>: dividendos por ação em 12 meses ÷ rendimento que você quer. Os dois números são seus: o Prumo não prevê dividendos.</li>
+      <li><b>Aviso</b>: aparece quando o preço cruza o teto entre uma cotação e outra. O app só consulta preços enquanto está aberto.</li></ul></div></section>
   <section class="cartao"><header><h2>Três resultados que não se misturam</h2></header><div class="texto"><ul><li><b>Valorização não realizada</b>: quanto as posições abertas valem acima ou abaixo do custo. Muda todo dia.</li><li><b>Resultado realizado</b>: ganho ou perda das vendas já feitas.</li><li><b>Proventos recebidos</b>: dividendos, JCP e rendimentos que já caíram na conta, líquidos de imposto. Anunciados e estimados ficam fora.</li></ul></div></section>
   <section class="cartao"><header><h2>O que o Prumo não faz</h2></header><div class="texto"><p>Não calcula imposto a pagar, não faz recomendação de investimento e não acompanha CDB, LCI, LCA, debêntures, fundos comuns nem opções. Os números ajudam a acompanhar a carteira e não substituem o informe da corretora.</p></div></section></div>`;

@@ -4,7 +4,8 @@ import * as cofre from './cofre.js';
 import { dataValida } from './datas.js';
 import { paresRepetidos, semRepetir, HaRepetidos } from './juntar.js';
 
-export const TIPOS = ['ativo', 'operacao', 'evento', 'provento', 'caixa', 'preferencia'];
+/** `plano` guarda, por ativo, a prioridade no aporte, o preço teto e a anotação. O id é o do ativo: assim os aparelhos falam sempre do mesmo registro. */
+export const TIPOS = ['ativo', 'operacao', 'evento', 'provento', 'caixa', 'preferencia', 'plano'];
 const PADRAO = { id: 'geral', modoCaixa: 'informado' };
 
 export const estado = { modo: 'real', registros: {}, excluidos: new Map(), series: new Map(), cotacoes: new Map(), meta: {}, revisao: 0 };
@@ -127,13 +128,15 @@ export function mesclar(local, vindo) {
   return { salvar, excluir };
 }
 
-const ROTULO = { ativo: 'Ativo', operacao: 'Operação', evento: 'Evento', provento: 'Provento', caixa: 'Caixa', preferencia: 'Preferências' };
+const ROTULO = { ativo: 'Ativo', operacao: 'Operação', evento: 'Evento', provento: 'Provento', caixa: 'Caixa', preferencia: 'Preferências', plano: 'Plano' };
 const numero = (v, min = -Infinity) => Number.isFinite(v) && v >= min, moedaValida = m => /^[A-Z]{3}$/.test(m);
 /** O que impede um registro de entrar: só o que quebraria as telas ou as contas. Devolve o motivo ou null. */
 function defeito(tipo, r, temAtivo) {
   if (!r?.id || !r.atualizadoEm) return 'sem identificação ou data de alteração';
   if (tipo === 'ativo') return !r.ticker ? 'sem código' : r.moeda != null && !moedaValida(r.moeda) ? `moeda “${r.moeda}” desconhecida` : null;
   if (tipo === 'preferencia') return null;
+  // Não exige o ativo cadastrado: dá para acompanhar o que ainda não se tem.
+  if (tipo === 'plano') return !/^[A-Z0-9]+:.+/.test(r.id) ? 'ativo desconhecido' : r.prioridade != null && !(numero(r.prioridade, 0) && r.prioridade <= 100) ? 'prioridade inválida' : r.teto != null && !(numero(r.teto) && r.teto > 0) ? 'preço teto inválido' : r.nota != null && typeof r.nota !== 'string' ? 'anotação inválida' : null;
   if (tipo === 'caixa') return !dataValida(r.data) ? 'data inválida' : !numero(r.valor) ? 'valor inválido' : [r.moeda, r.moedaDestino].some(m => m != null && !moedaValida(m)) ? 'moeda desconhecida' : null;
   if (!temAtivo(r.ativoId)) return `o ativo ${r.ativoId ?? ''} não está no backup`;
   if (tipo === 'provento') return !dataValida(r.dataPagamento) && (r.dataPagamento != null || r.status === 'recebido') ? 'data de pagamento inválida' : !numero(r.valorBruto) ? 'valor inválido' : null;
@@ -170,7 +173,9 @@ export async function incorporar(j, modo = 'juntar', mesmos = []) {
   validarRetrato(j, modo === 'substituir' ? null : mapa('ativo'));
   const pares = [];
   if (modo === 'substituir') {
-    for (const [c] of await cofre.lerTudo()) if (!c.startsWith('meta/')) pares.push([c, undefined]);
+    // Um backup de antes dos planos não diz nada sobre eles: os daqui ficam.
+    const fica = c => c.startsWith('meta/') || (!j.registros.plano && /^(excluido\/)?plano\//.test(c));
+    for (const [c] of await cofre.lerTudo()) if (!fica(c)) pares.push([c, undefined]);
     for (const t of TIPOS) for (const r of j.registros[t] ?? []) pares.push([`${t}/${r.id}`, r]);
     for (const [k, q] of Object.entries(j.excluidos ?? {})) pares.push([`excluido/${k}`, q]);
     for (const [id, pontos] of Object.entries(j.series ?? {})) pares.push([`serie/${id}`, { pontos }]);

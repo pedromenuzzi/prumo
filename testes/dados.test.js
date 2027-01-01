@@ -232,3 +232,14 @@ test('Twelve Data: respeita 8 consultas por minuto e sabe onde falta histórico'
   assert.equal(td.faltaDesde(s('2026-05-04', '2026-05-08'), '2026-05-04', '2026-05-20'), '2026-05-08');
   assert.equal(td.faltaDesde({ '2026-05-04': [1, 'extrato', 0] }, '2026-05-04', '2026-05-20'), '2026-05-04'); // preço de fim de mês não basta
 });
+
+test('planos: juntam pela alteração mais recente, são validados e sobrevivem a um backup de antes deles', async () => {
+  const plano = (id, x = {}) => ({ id, prioridade: 50, teto: 40, nota: 'Boa pagadora', atualizadoEm: '2025-03-01', ...x }), com = (...l) => { const p = pacote(); p.registros.plano = l; return p; };
+  const daqui = local(com(plano('B3:AAAA3'), plano('B3:BBBB4', { atualizadoEm: '2025-05-01' })));
+  const m = mesclar(daqui, com(plano('B3:AAAA3', { teto: 45, atualizadoEm: '2025-04-01' }), plano('B3:BBBB4', { teto: 99 })));
+  assert.deepEqual(m.salvar.map(([t, x]) => [t, x.id, x.teto]), [['plano', 'B3:AAAA3', 45]]);
+  assert.ok(validarRetrato(com(plano('B3:NOVA3', { prioridade: undefined, teto: undefined, nota: undefined }))));
+  for (const x of [{ prioridade: 101 }, { prioridade: -1 }, { prioridade: 'x' }, { teto: 0 }, { teto: NaN }, { nota: 3 }, { id: 'AAAA3' }]) assert.throws(() => validarRetrato(com(plano('B3:AAAA3', x))), /Plano/);
+  const velho = pacote(); delete velho.registros.plano; assert.deepEqual(voltarAo(daqui, velho).registros.plano.map(x => x.id), ['B3:AAAA3', 'B3:BBBB4']); assert.deepEqual(voltarAo(daqui, velho).excluidos, {});
+  const novo = voltarAo(daqui, com(plano('B3:AAAA3')), '2025-06-01'); assert.deepEqual([novo.registros.plano.map(x => x.id), novo.excluidos], [['B3:AAAA3'], { 'plano/B3:BBBB4': '2025-06-01' }]);
+});

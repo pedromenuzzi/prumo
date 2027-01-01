@@ -56,6 +56,16 @@ function leitor(d) {
 }
 
 // ——— Escolha de ativo ———
+/** Busca sem escolher o mercado: primeiro o que você já tem, depois a lista da B3. `recado` explica quando a lista não pode ajudar. */
+export function procurarAtivos(texto, limite = 12) {
+  const q = f.semAcento(texto.trim()).toUpperCase(), bate = (t, nome) => t.startsWith(q) || (q.length > 2 && f.semAcento(nome ?? '').toUpperCase().includes(q)), antes = (a, b) => b.ticker.startsWith(q) - a.ticker.startsWith(q) || a.ticker.localeCompare(b.ticker);
+  const meus = lista('ativo').filter(a => bate(a.ticker, a.nome)).sort(antes), daB3 = catalogo().filter(x => !mapa('ativo').has(`B3:${x.ticker}`) && bate(x.ticker, x.nome)).sort(antes).slice(0, limite).map(doCat);
+  const achados = [...meus, ...daB3].slice(0, limite), codigo = /^[A-Z][A-Z0-9]{3}\d{1,2}$/.test(q), semLista = !catalogo().length && !demo();
+  // Com o código inteiro dá para seguir mesmo sem a lista.
+  if (!achados.length && codigo && semLista) return { achados: [novoAtivo('B3', q)], recado: 'A lista da B3 ainda não chegou a este aparelho. O nome e o preço vêm na próxima atualização.' };
+  return { achados, recado: achados.length ? '' : demo() ? 'Na demonstração, a busca mostra só os ativos fictícios.' : semLista ? 'A lista da B3 ainda não chegou a este aparelho. Conecte-se à internet ou digite o código inteiro.' : 'Nada encontrado na B3. Confira o código ou o nome.' };
+}
+export const procurarFora = async texto => { const vistos = new Set(); return (await buscarAtivos(texto)).map(x => ({ ...x, id: `${x.mercado}:${x.ticker}` })).filter(x => !vistos.has(x.id) && vistos.add(x.id)).slice(0, 10); };
 const seletorDeAtivo = (ativo, rotulo = 'Ativo') => html`
   <div class="par"><label class="campo"><span>Mercado</span><select name="mercado">${Object.entries(MERCADOS).map(([k, v]) => html`<option value="${k}" ${k === (ativo?.mercado ?? 'B3') ? html`selected` : ''}>${v}</option>`)}</select></label>
   <div class="campo busca"><label for="campo-ativo">${rotulo}</label><input id="campo-ativo" name="ativo" value="${ativo?.ticker ?? ''}" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Código ou nome" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="sugestoes"><div class="sugestoes" id="sugestoes" role="listbox" hidden></div></div></div>
@@ -137,14 +147,14 @@ const ultimaConta = () => lista('operacao').sort((a, b) => (b.criadoEm ?? '').lo
 const depoisDeGravar = () => { if (!demo()) atualizar({ manual: true }).catch(() => {}); };
 
 // ——— Compra e venda ———
-acoes.operacao = ({ id, ativo: ativoId, tipo }) => {
+acoes.operacao = ({ id, ativo: ativoId, tipo, quantidade }) => {
   const op = id ? mapa('operacao').get(id) : null, ativo = mapa('ativo').get(op?.ativoId ?? ativoId);
   let sel, cambioTocado = Boolean(op?.cambio);
   folha({
     titulo: op ? 'Editar operação' : 'Nova operação', excluir: op && 'Excluir',
     corpo: html`<div class="segmentos" role="group" aria-label="Tipo">${[['compra', 'Compra'], ['venda', 'Venda']].map(([v, t]) => html`<button type="button" data-tipo="${v}" aria-pressed="${String(v === (op?.tipo ?? tipo ?? 'compra'))}">${t}</button>`)}</div><input type="hidden" name="tipo" value="${op?.tipo ?? tipo ?? 'compra'}">
       ${seletorDeAtivo(ativo)}
-      <div class="par">${campo('Data do negócio', 'data', { tipo: 'date', valor: op?.data ?? hoje(), atributos: `max="${hoje()}"` })}${campo('Quantidade', 'quantidade', { tipo: 'decimal', valor: pt(op?.quantidade) })}</div>
+      <div class="par">${campo('Data do negócio', 'data', { tipo: 'date', valor: op?.data ?? hoje(), atributos: `max="${hoje()}"` })}${campo('Quantidade', 'quantidade', { tipo: 'decimal', valor: pt(op?.quantidade ?? quantidade) })}</div>
       <div class="par">${campo('Preço unitário', 'preco', { tipo: 'decimal', valor: pt(op?.preco) })}${campo('Taxas e corretagem', 'taxas', { tipo: 'decimal', valor: pt(op?.taxas || null), atributos: 'placeholder="0,00"' })}</div>
       <div data-cambio hidden>${campo('Câmbio da operação (R$)', 'cambio', { tipo: 'decimal', valor: pt(op?.cambio), dica: 'Use o câmbio que você pagou. Em branco, vale a PTAX de venda do Banco Central na data.' })}</div>
       ${campoConta(op?.conta)}${campo('Observação', 'nota', { valor: op?.nota ?? '' })}
