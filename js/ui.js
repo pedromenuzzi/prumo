@@ -47,9 +47,20 @@ function arrastarParaFechar(d, fechar, sair) {
   };
   cab.addEventListener('pointerup', soltar); cab.addEventListener('pointercancel', soltar);
 }
-// O teclado do iPhone cobre a página em vez de encolhê-la: a folha sobe o tanto que ele ocupa.
+// O teclado do iPhone cobre a página em vez de encolhê-la. Com ele aberto, a folha se prende à parte que continua visível:
+// `offsetTop` é o quanto o iPhone empurrou a página, e o CSS mede o resto a partir do topo, que é o único lado confiável.
 const visor = globalThis.visualViewport;
-if (visor) { const medir = () => document.documentElement.style.setProperty('--teclado', `${Math.max(0, Math.round(innerHeight - visor.height - visor.offsetTop))}px`); visor.addEventListener('resize', medir); visor.addEventListener('scroll', medir); }
+function medirTeclado() {
+  const r = document.documentElement, campo = document.activeElement, aberto = visor.scale < 1.05 && r.clientHeight - visor.height > 150 && Boolean(campo?.closest('dialog .miolo'));
+  r.style.setProperty('--visivel-topo', `${Math.max(0, visor.offsetTop)}px`); r.style.setProperty('--visivel-altura', `${visor.height}px`);
+  r.classList.toggle('com-teclado', aberto); r.classList.toggle('pouca-altura', aberto && visor.height < 330 && visor.height >= 150); r.classList.toggle('so-o-campo', aberto && visor.height < 150);
+  if (!aberto) return;
+  // O campo em uso fica à vista; com pouca altura, sobe todo, para sobrar espaço às sugestões.
+  const miolo = campo.closest('.miolo'), c = (campo.closest('.campo') ?? campo).getBoundingClientRect(), m = miolo.getBoundingClientRect();
+  if (r.classList.contains('so-o-campo')) miolo.scrollTop += c.top - m.top; else if (r.classList.contains('pouca-altura') && campo.id === 'campo-ativo') miolo.scrollTop += campo.getBoundingClientRect().top - m.top - 4;
+  else if (c.bottom > m.bottom - 6) miolo.scrollTop += c.bottom - m.bottom + 10; else if (c.top < m.top) miolo.scrollTop -= m.top - c.top + 6;
+}
+if (visor) { visor.addEventListener('resize', medirTeclado); visor.addEventListener('scroll', medirTeclado); document.addEventListener('focusin', () => requestAnimationFrame(medirTeclado)); document.addEventListener('focusout', () => requestAnimationFrame(medirTeclado)); }
 /** Abre uma folha com formulário. aoSalvar(dados, form) pode lançar ErroDeCampo; devolver false mantém aberta. `voltar` é o texto de um segundo botão, que só fecha; `perguntar: false` deixa sair sem confirmar. */
 export function folha({ titulo, corpo, salvar = 'Salvar', aoSalvar, excluir, voltar, perguntar = Boolean(aoSalvar), aoAbrir, aoExcluir }) {
   const d = document.createElement('dialog');
