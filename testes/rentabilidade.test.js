@@ -184,6 +184,28 @@ test('se os preços antigos pesariam demais, a conta não é feita com eles', ()
   assert.equal(comPrecoProximo(dados, null, '2025-01-31', [...r.twr.faltando, ...r.mwr.faltando]), null);
 });
 
+test('começo do período: preço do fim, ou longe demais para o tamanho dele, não serve', () => {
+  const H = '2026-12-31', cot = (preco, data = H) => ({ preco, anterior: null, data, sessao: data, consultadoEm: `${data}T20:00:00Z`, fonte: 'lista', moeda: 'BRL' });
+  const ver = (S, { operacoes, series = {}, cotacoes = { 'B3:AAAA3': cot(41.8) } }, E = H, limite = 1) => {
+    const m = montar({ operacoes, series, cotacoes }), r = periodo(perimetroDeTitulos(m.estados, m.precos, H), S, E, H);
+    return r.twr.valor != null ? r : comPrecoProximo({ estados: m.estados, precos: m.precos, hoje: H }, S, E, [...r.twr.faltando, ...r.mwr.faltando], limite);
+  };
+  const MES = '2026-11-30', A = compra('B3:AAAA3', '2026-11-10', 100, 38), antiga = compra('B3:AAAA3', '2026-08-10', 50, 40);
+  assert.equal(ver(MES, { operacoes: [A] }), null); // o ganho de novembro não é "deste mês"
+  assert.equal(ver(MES, { operacoes: [antiga] }), null); // só o preço de hoje: hoje menos hoje
+  assert.equal(ver(MES, { operacoes: [antiga], series: { 'B3:AAAA3': serie({ [H]: 41.8 }) } }), null);
+  perto(assert, ver(null, { operacoes: [A] }).twr.valor, 0.1); perto(assert, ver('2025-12-31', { operacoes: [A] }).twr.valor, 0.1); // desde a compra, nada muda
+  const perto5 = ver(MES, { operacoes: [antiga], series: { 'B3:AAAA3': serie({ '2026-12-04': 38 }) } }); perto(assert, perto5.twr.valor, 0.1); assert.deepEqual(perto5.antigos, ['B3:AAAA3']); // quatro dias depois: aproximado
+  const real = ver(MES, { operacoes: [antiga], series: { 'B3:AAAA3': serie({ '2026-11-27': 38 }) } }); perto(assert, real.twr.valor, 0.1); assert.equal(real.antigos, undefined); // fechamento de verdade: conta exata
+  const trimestre = ver('2026-09-30', { operacoes: [antiga], series: { 'B3:AAAA3': serie({ '2026-10-15': 38 }) } }); perto(assert, trimestre.twr.valor, 0.1); // 15 dias em 92 servem
+  assert.equal(ver(MES, { operacoes: [antiga, venda('B3:AAAA3', '2026-12-03', 50, 45)] }), null); // vendido: o preço da venda não abre o mês
+  // Na carteira, quem não tem preço para o começo fica de fora, com nome, em vez de entrar com 0%.
+  const dois = { operacoes: [compra('B3:BBBB4', '2026-08-10', 100, 40), antiga], series: { 'B3:BBBB4': serie({ '2026-08-10': 40, '2026-11-30': 40, [H]: 44 }) }, cotacoes: { 'B3:AAAA3': cot(41.8), 'B3:BBBB4': cot(44) } };
+  const q = ver(MES, dois, H, 0.5); perto(assert, q.twr.valor, 0.1); assert.deepEqual([q.fora, q.antigos], [['B3:AAAA3'], []]);
+  // Mês passado sem fechamento no fim: o preço do começo não fecha o mês.
+  assert.equal(ver('2026-10-31', { operacoes: [antiga], series: { 'B3:AAAA3': serie({ '2026-10-31': 40, '2026-12-31': 44 }) } }, '2026-11-30'), null);
+});
+
 test('preço mais próximo: antes ou depois, na escala de quantidades da data pedida', () => {
   const m = montar({ operacoes: [compra('B3:AAAA3', '2025-01-02', 10, 40), compra('B3:AAAA3', '2025-02-20', 10, 22)], eventos: [{ id: 'd', tipo: 'desdobramento', ativoId: 'B3:AAAA3', data: '2025-02-10', de: 1, para: 2 }] });
   const p = d => m.precos.maisProximo('B3:AAAA3', d, 45)?.valor;

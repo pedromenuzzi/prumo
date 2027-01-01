@@ -142,7 +142,7 @@ O Mac passa a buscar todo dia, meia hora depois de a Pluggy atualizar os dados, 
 - No Tesouro Direto, só as compras foram conferidas com um extrato real. Resgates e juros semestrais foram feitos sem um exemplo da B3.
 - Não calcula imposto a pagar.
 - A lista pública da brapi traz o último preço, mas não a hora do negócio.
-- Sem o fechamento de um dia de compra ou venda, a rentabilidade por cotas (ponderada pelo tempo) usa o preço real mais próximo do ativo, a até 45 dias, e o marca como “aproximado”. Quem não tem nem esse preço fica de fora da conta, com o nome ao lado. Se os que faltam pesam mais da metade da carteira, ela fica indisponível; a ponderada pelo dinheiro continua funcionando.
+- Sem o fechamento de um dia de compra ou venda, a rentabilidade por cotas (ponderada pelo tempo) usa o preço real mais próximo do ativo, a até 45 dias, e o marca como “aproximado”. No começo do período, esse preço precisa estar a até um quarto dele e ser anterior ao que fecha a conta. Quem não tem nem esse preço fica de fora da conta, com o nome ao lado. Se os que faltam pesam mais da metade da carteira, ela fica indisponível; a ponderada pelo dinheiro continua funcionando.
 - Dividendos do exterior entram pelo extrato mensal da conta global. Até ele ser importado, os do mês não aparecem; a tela de Proventos diz a data do último registrado.
 - A Negociação da B3 não traz corretagem. Acrescente as taxas editando a operação.
 - O leitor dos proventos a receber foi feito sem um arquivo real da B3 para conferir.

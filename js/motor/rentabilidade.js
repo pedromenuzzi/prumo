@@ -128,13 +128,27 @@ function pesoNoCusto(estados, fora, inicio, E) {
 }
 
 /**
- * O mesmo período quando faltam fechamentos. Primeiro usa o preço real mais próximo, a até FOLGA dias (`antigos` diz de quem);
+ * O preço mais próximo serve para abrir o período? Não, se está a mais de um quarto dele: o ganho de antes, ou de depois, entraria na conta.
+ * Nem se é o mesmo que fecha o período: preço de hoje menos preço de hoje dá zero, e esse zero não mede nada.
+ */
+function abreOPeriodo(e, precos, S, E, hoje) {
+  const tem = d => Math.abs(situacaoEm(e, d).q) >= ZERO;
+  if (!S || !tem(S)) return true;
+  const noDia = precos.em(e.id, S), comeco = noDia ?? precos.maisProximo(e.id, S, Math.min(FOLGA, diasEntre(S, E) / 4));
+  if (noDia && (!tem(E) || E === hoje || precos.em(e.id, E))) return true; // fechamento de verdade nas duas pontas: a falta é no meio
+  const fim = !tem(E) ? e.linha.filter(x => x.data <= E).at(-1).data : E === hoje ? precos.atual(e.id, hoje)?.referencia : precos.maisProximo(e.id, E, FOLGA)?.data;
+  return Boolean(comeco && fim && comeco.data < fim);
+}
+
+/**
+ * O mesmo período quando faltam fechamentos. Primeiro usa o preço real mais próximo, a até FOLGA dias e com o limite de `abreOPeriodo` no começo (`antigos` diz de quem);
  * o mais próximo, e não o último, porque o ganho acumulado em semanas sem preço seria dividido com o dinheiro da compra seguinte;
  * quem nem isso tem fica de fora. Se os aproximados pesariam mais que `limite`, valem só os ativos com fechamento.
  */
 export function comPrecoProximo(dados, S, E, faltando, limite = 0.5) {
-  const { estados, precos, hoje } = dados, ids = new Set(faltando.map(x => x.id));
-  if (![...ids].some(id => id.startsWith('FX:'))) {
+  const { estados, precos, hoje } = dados, faltam = new Set(faltando.map(x => x.id));
+  const ids = new Set(estados.filter(e => faltam.has(e.id) && abreOPeriodo(e, precos, S, E, hoje)).map(e => e.id));
+  if (ids.size && ![...faltam].some(id => id.startsWith('FX:'))) {
     const r = periodo(perimetroDeTitulos(estados, precos, hoje, ids), S, E, hoje);
     const q = !r ? null : r.twr.valor != null && r.resultado != null ? { ...r, fora: [], parte: 0, estados } : semOsQueFaltam({ ...dados, aprox: ids }, S, E, [...r.twr.faltando, ...r.mwr.faltando], limite);
     const antigos = q ? [...ids].filter(id => !q.fora.includes(id)) : [], peso = antigos.length ? pesoNoCusto(estados, new Set(antigos), S ?? q.inicio, E) : 0;
