@@ -3,8 +3,17 @@
 import { lerData, lerNumero, numeroAmbiguo, semAcento } from '../formato.js';
 import { aliquotaJcp } from '../motor/impostos.js';
 import { lerTitulo } from '../motor/tesouro.js';
+import { MOEDAS } from '../fontes/bcb.js';
 
 const chave = t => semAcento(t).toLowerCase().replace(/[^a-z0-9]/g, '');
+const NOMES_DE_MOEDA = new Map([['r$', 'BRL'], ['us$', 'USD'], ['u$', 'USD'], ['u$s', 'USD'], ['€', 'EUR'], ['£', 'GBP'], ...Object.entries(MOEDAS).map(([codigo, nome]) => [chave(nome), codigo]),
+  ...Object.entries({ BRL: 'reais realbrasileiro reaisbrasileiros', USD: 'dolar dolares dolaresamericanos dollar dollars usdollar', EUR: 'euros', GBP: 'libra libras', JPY: 'ienes' }).flatMap(([codigo, l]) => l.split(' ').map(n => [n, codigo]))]);
+/** Como as pessoas escrevem a moeda: "R$", "real", "US$", "dólar", "USD". Vazio devolve undefined; o que não dá para reconhecer, null. */
+export function lerMoeda(bruto) {
+  const t = String(bruto ?? '').trim(); if (!t) return undefined;
+  const codigos = (t.toUpperCase().match(/\b[A-Z]{3}\b/g) ?? []).filter(c => MOEDAS[c]);
+  return NOMES_DE_MOEDA.get(t.toLowerCase().replace(/\s/g, '')) ?? NOMES_DE_MOEDA.get(chave(t)) ?? (new Set(codigos).size === 1 ? codigos[0] : null);
+}
 export const LAYOUTS = {
   negociacao: { nome: 'B3 · Negociação', exige: ['codigodenegociacao', 'datadonegocio', 'quantidade', 'preco'] },
   movimentacao: { nome: 'B3 · Movimentação', exige: ['entradasaida', 'data', 'movimentacao', 'produto', 'quantidade'] },
@@ -78,8 +87,9 @@ export function propor(linhas, ident, { mapa = ident.mapa, decimal = 'auto' } = 
       if (decimal === 'auto' && numeroAmbiguo(bruto)) p.avisos.push(`${rotulo} “${bruto}” foi lido como ${v} (milhar). Se o ponto for decimal, corrija a linha.`);
       return v;
     };
+    const moeda = bruto => { const m = lerMoeda(bruto); if (m === null) p.erros.push(`Moeda “${bruto}” não reconhecida. Escreva R$, US$ ou o código, como EUR.`); return m ?? undefined; };
     const dia = (bruto, rotulo = 'Data') => { const d = lerData(bruto); if (!d) p.erros.push(`${rotulo}: “${bruto || 'vazia'}” não é uma data válida. Use dd/mm/aaaa.`); return d; };
-    fn(p, pegar, { num, dia, celulas: l.celulas, mapa, parentes });
+    fn(p, pegar, { num, dia, moeda, celulas: l.celulas, mapa, parentes });
     if (p.destino !== 'ignorar') {
       const t = p.dados.ticker;
       if (!t) p.erros.push('Falta o código do ativo.');
@@ -217,9 +227,9 @@ export function codigoNoMercado(mercado, texto) {
   return mercado === 'B3' ? normalizarTicker(texto) : String(texto ?? '').trim().toUpperCase();
 }
 export const TIPOS_RENDA = ['dividendo', 'jcp', 'rendimento', 'juros', 'amortizacao', 'aluguel', 'outro'];
-function modelo(p, pegar, { num, dia }) {
+function modelo(p, pegar, { num, dia, moeda }) {
   const tipo = chave(pegar('tipo')), titulo = lerTitulo(pegar('ativo')), mercado = { b3: 'B3', td: 'TD', tesouro: 'TD', tesourodireto: 'TD', eua: 'EUA', outro: 'OUTRO', '': titulo ? 'TD' : 'B3' }[chave(pegar('mercado'))];
-  const comum = { ticker: codigoNoMercado(mercado, pegar('ativo')) ?? '', mercado, conta: String(pegar('conta')).trim(), moeda: String(pegar('moeda')).trim().toUpperCase() || undefined, cambio: lerNumero(pegar('cambio')) ?? undefined, nota: String(pegar('observacao')).trim() || undefined };
+  const comum = { ticker: codigoNoMercado(mercado, pegar('ativo')) ?? '', mercado, conta: String(pegar('conta')).trim(), moeda: moeda(pegar('moeda')), cambio: lerNumero(pegar('cambio')) ?? undefined, nota: String(pegar('observacao')).trim() || undefined };
   if (!mercado) p.erros.push(`Mercado “${pegar('mercado')}” inválido. Use B3, TD, EUA ou OUTRO.`);
   if (tipo === 'compra' || tipo === 'venda') {
     p.destino = 'operacao';
@@ -233,7 +243,7 @@ function modelo(p, pegar, { num, dia }) {
   } else { p.destino = 'operacao'; p.erros.push(`Tipo “${pegar('tipo') || 'vazio'}” inválido. Use compra, venda, dividendo, jcp, rendimento, juros, amortizacao ou outro.`); Object.assign(p.dados, comum); }
 }
 
-function generico(p, _, { num, dia, celulas, mapa }) {
+function generico(p, _, { num, dia, moeda, celulas, mapa }) {
   const v = campo => (mapa[campo] == null ? '' : celulas[mapa[campo]] ?? '');
   const t = chave(v('tipo')), titulo = lerTitulo(v('ativo'));
   p.destino = 'operacao';
@@ -245,7 +255,7 @@ function generico(p, _, { num, dia, celulas, mapa }) {
   Object.assign(p.dados, {
     tipo, ticker: titulo?.ticker ?? doProduto(v('ativo')), mercado: titulo ? 'TD' : undefined, data: dia(v('data')), quantidade: quantidade == null ? null : Math.abs(quantidade), preco: num(v('preco'), 'Preço'),
     taxas: mapa.taxas == null ? 0 : Math.abs(num(v('taxas'), 'Taxas', { obrigatorio: false }) ?? 0), conta: String(v('conta')).trim(),
-    moeda: String(v('moeda')).trim().toUpperCase() || undefined, cambio: mapa.cambio == null ? undefined : num(v('cambio'), 'Câmbio', { obrigatorio: false }) ?? undefined
+    moeda: moeda(v('moeda')), cambio: mapa.cambio == null ? undefined : num(v('cambio'), 'Câmbio', { obrigatorio: false }) ?? undefined
   });
 }
 

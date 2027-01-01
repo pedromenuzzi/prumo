@@ -5,16 +5,19 @@ const nf = (chave, opcoes) => cache.get(chave) ?? cache.set(chave, new Intl.Numb
 const falta = v => v == null || !Number.isFinite(v);
 const semZeroNegativo = (v, casas) => (Math.abs(v) < 0.5 / 10 ** casas ? 0 : v);
 
+/** Um código de moeda que o navegador não conhece sai escrito ao lado do número, em vez de derrubar a tela. */
+function emMoeda(v, chave, codigo, opcoes) {
+  try { return nf(`${chave}${codigo}`, { style: 'currency', currency: codigo, ...opcoes }).format(v); } catch { return `${codigo} ${nf(`${chave}?`, opcoes).format(v)}`; }
+}
 export function moeda(v, codigo = 'BRL', { sinal = false, casas = 2 } = {}) {
   if (falta(v)) return '—';
-  return nf(`m${codigo}${sinal}${casas}`, { style: 'currency', currency: codigo, signDisplay: sinal ? 'exceptZero' : 'auto', minimumFractionDigits: casas, maximumFractionDigits: casas })
-    .format(semZeroNegativo(v, casas));
+  return emMoeda(semZeroNegativo(v, casas), `m${sinal}${casas}`, codigo ?? 'BRL', { signDisplay: sinal ? 'exceptZero' : 'auto', minimumFractionDigits: casas, maximumFractionDigits: casas });
 }
 /** Preço unitário: mostra até 4 casas quando elas existem (preço médio, proventos por cota). */
 export function preco(v, codigo = 'BRL') {
   if (falta(v)) return '—';
   const casas = Math.abs(v) >= 1000 ? 2 : 4;
-  return nf(`p${codigo}${casas}`, { style: 'currency', currency: codigo, minimumFractionDigits: 2, maximumFractionDigits: casas }).format(v);
+  return emMoeda(v, `p${casas}`, codigo ?? 'BRL', { minimumFractionDigits: 2, maximumFractionDigits: casas });
 }
 export function numero(v, max = 2, min = 0) {
   return falta(v) ? '—' : nf(`n${min}-${max}`, { minimumFractionDigits: min, maximumFractionDigits: max }).format(semZeroNegativo(v, max));

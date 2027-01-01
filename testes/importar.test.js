@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateRawSync, crc32 } from 'node:zlib';
 import { lerArquivo, lerCsv } from '../js/importar/planilha.js';
-import { identificar, nomeDaCorretora, propor, proporPluggy, normalizarTicker } from '../js/importar/reconhecer.js';
+import { identificar, lerMoeda, nomeDaCorretora, propor, proporPluggy, normalizarTicker } from '../js/importar/reconhecer.js';
 import { conferir } from '../js/importar/conferir.js';
-import { lerNumero, lerData } from '../js/formato.js';
+import { lerNumero, lerData, moeda, preco } from '../js/formato.js';
 import { ATIVOS, compra, provento } from './apoio.js';
 
 function zip(arquivos) {
@@ -234,6 +234,17 @@ test('JCP: bruto pela alíquota quando o unitário vem arredondado; dividendo n�
   assert.deepEqual([ps[2].dados.valorBruto, ps[2].dados.imposto], [7.18, 0]);
 });
 
+test('moeda por extenso é reconhecida; o resto vira erro da linha', () => {
+  const casos = { 'R$': 'BRL', 'r$ ': 'BRL', real: 'BRL', Reais: 'BRL', brl: 'BRL', 'BRL - Real': 'BRL', 'US$': 'USD', 'U$': 'USD', 'Dólar': 'USD', DOLAR: 'USD', 'dólares': 'USD', 'Dólar americano': 'USD', 'Dólar canadense': 'CAD', '€': 'EUR', Euro: 'EUR', 'Libra esterlina': 'GBP', '': undefined, '$': null, bitcoin: null, XYZ: null, 'USD/BRL': null };
+  for (const [texto, codigo] of Object.entries(casos)) assert.equal(lerMoeda(texto), codigo, texto);
+  const l = [['Data', 'Ativo', 'Operação', 'Quantidade', 'Preço', 'Moeda'], ['10/02/2025', 'AAAA3', 'Compra', '100', '36,50', 'R$'], ['10/02/2025', 'AAAA3', 'Compra', '10', '36,50', 'pontos']], [a, b] = propor(l, identificar(l));
+  assert.deepEqual([a.dados.moeda, a.erros], ['BRL', []]); assert.equal(b.dados.moeda, undefined); assert.match(b.erros[0], /Moeda “pontos” não reconhecida/);
+  const m = [['tipo', 'mercado', 'ativo', 'data', 'quantidade', 'preco', 'taxas', 'moeda', 'cambio', 'conta', 'situacao', 'observacao'], ['compra', 'EUA', 'USUS', '05/05/2025', '2', '200', '0', 'DOLAR', '5,41', 'Inter', '', '']];
+  assert.equal(propor(m, identificar(m))[0].dados.moeda, 'USD');
+});
+test('formatar dinheiro em moeda desconhecida mostra o número, sem derrubar a tela', () => {
+  assert.equal(moeda(1234.5, 'R$'), 'R$ 1.234,50'); assert.equal(preco(10, 'pontos'), 'pontos 10,00'); assert.equal(moeda(10, 'BRL').replace(/\s/, ' '), 'R$ 10,00'); assert.equal(moeda(10, undefined), moeda(10));
+});
 test('evento que já existe a poucos dias fica desmarcado e diz qual é', () => {
   const c = carteira([compra('B3:AAAA3', '2024-03-05', 100, 50)], { eventos: [{ id: 'e', tipo: 'desdobramento', ativoId: 'B3:AAAA3', data: '2024-04-16', de: 1, para: 2 }] });
   const linha = (data, tipo = 'Desdobro') => [['Credito', data, tipo, 'AAAA3 - EMPRESA A', 'INTER DISTRIBUIDORA DE TITULOS E VALORES MOBILIARIOS LTDA', 100, '-', '-']];
