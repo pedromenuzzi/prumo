@@ -31,16 +31,18 @@ export function decodificar(buffer) {
 export function lerCsv(texto) {
   const amostra = texto.split(/\r?\n/).slice(0, 10).join('\n').replace(/"[^"]*"/g, '');
   const sep = [';', '\t', ','].map(s => [s, amostra.split(s).length]).sort((a, b) => b[1] - a[1])[0][0];
-  const linhas = []; let linha = [], campo = '', aspas = false;
+  const linhas = []; let linha = [], campo = '', aspas = false, abriu = 0;
+  const abertas = () => new Error(`As aspas abertas na linha ${texto.slice(0, abriu).split('\n').length} não fecham, e as linhas seguintes se perderiam. Abra o arquivo, feche ou apague essas aspas e importe de novo.`);
   const fecharLinha = () => { linha.push(campo); campo = ''; if (linha.some(c => c.trim())) linhas.push(linha.map(c => c.trim())); else linhas.push([]); linha = []; };
   for (let i = 0; i < texto.length; i++) {
     const c = texto[i];
-    if (aspas) { if (c === '"') { if (texto[i + 1] === '"') { campo += '"'; i++; } else aspas = false; } else campo += c; }
-    else if (c === '"' && !campo.trim()) { aspas = true; campo = ''; }
+    if (aspas) { if (c === '"') { if (texto[i + 1] === '"') { campo += '"'; i++; } else { aspas = false; if (campo.includes('\n') && ![sep, '\r', '\n', ' ', undefined].includes(texto[i + 1])) throw abertas(); } } else campo += c; }
+    else if (c === '"' && !campo.trim()) { aspas = true; campo = ''; abriu = i; }
     else if (c === sep) { linha.push(campo); campo = ''; }
     else if (c === '\n') fecharLinha();
     else if (c !== '\r') campo += c;
   }
+  if (aspas) throw abertas();
   if (campo || linha.length) fecharLinha();
   return linhas;
 }

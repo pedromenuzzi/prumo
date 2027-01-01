@@ -98,7 +98,7 @@ acoes.atualizar = async () => {
   ocupado = true; acoes.redesenhar();
   try {
     const r = await atualizar({ manual: true }); sincronizarSe();
-    if (r?.falhas.length) aviso(r.falhas.slice(0, 2).map(x => x.texto).join(' ') + (r.falhas.length > 2 ? ` E mais ${r.falhas.length - 2} avisos em Ajustes › Fontes.` : ''), { erro: true });
+    if (r?.falhas.length) aviso([...new Set(r.falhas.slice(0, 2).map(x => x.texto))].join(' ') + (r.falhas.length > 2 ? ` E mais ${r.falhas.length - 2} avisos em Ajustes › Fontes.` : ''), { erro: true });
     else aviso('Cotações atualizadas.');
   } finally { ocupado = false; acoes.redesenhar(); }
 };

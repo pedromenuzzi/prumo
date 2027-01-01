@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cifrar, decifrar } from '../js/cripto.js';
+import { explicar } from '../js/cofre.js';
 import { mesclar, validarRetrato } from '../js/estado.js';
 import { sincronizar, impressao, SincroniaInterrompida } from '../js/sincronia.js';
 import { repetidosAoJuntar } from '../js/importar/conferir.js';
@@ -47,6 +48,13 @@ test('backup com registro defeituoso é recusado com o motivo; o que o app grava
   const bons = [r => r, por('operacao', { tipo: 'compra', data: '2025-03-01', quantidade: 1, preco: 0 }), por('evento', { tipo: 'descoberto', data: '2025-03-01' }), por('evento', { tipo: 'bonificacao', data: '2025-03-01', percentual: 5 }), por('provento', { status: 'anunciado', valorBruto: 10 }), por('preferencia', { modoCaixa: 'informado' })];
   for (const mexer of bons) validarRetrato(com(mexer));
   assert.ok(validarRetrato(com(r => { r.operacao[0].ativoId = 'B3:BBBB4'; }), new Map([['B3:BBBB4', {}]]))); // ao juntar, vale o ativo que já está aqui
+});
+
+test('falha ao gravar é explicada em português, com o que fazer', () => {
+  assert.match(explicar(new DOMException('Encountered full disk while opening backing store', 'QuotaExceededError')).message, /espaço livre/);
+  assert.match(explicar(new DOMException("Failed to execute 'transaction' on 'IDBDatabase': The database connection is closing.", 'InvalidStateError')).message, /faça um backup/);
+  assert.match(explicar(new DOMException('Connection to Indexed Database server lost. Please refresh the page', 'UnknownError')).message, /faça um backup/);
+  assert.match(explicar(null).message, /Tente de novo/);
 });
 
 /** Simula a API de conteúdo do GitHub, com recusa quando o sha está velho. */

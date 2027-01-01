@@ -148,7 +148,7 @@ function conferencia() {
   return html`<div class="pilha">
     <section class="cartao"><p><b>${s.nome}</b><br><span class="mini suave">${s.arquivo} · ${s.propostas.length} linhas</span></p>${s.abas?.length > 1 ? html`<div style="margin-top:12px">${seletorDeAba()}</div>` : ''}
       <p style="margin-top:12px">${nada ? html`<b>Nada novo.</b> Tudo o que veio ${s.banco ? 'do banco' : 'no extrato'} já está na sua carteira.` : html`<b>${marcadas}</b> ${marcadas === 1 ? 'lançamento será gravado' : 'lançamentos serão gravados'}.`}${dup && !nada ? ` ${dup} ${dup === 1 ? 'possível duplicidade ficou desmarcada' : 'possíveis duplicidades ficaram desmarcadas'}.` : ''}${liq ? ` ${liq} ${liq === 1 ? 'liquidação ficou desmarcada' : 'liquidações ficaram desmarcadas'}: importe a Negociação ou marque-as se este for seu único arquivo.` : ''}${conferirAinda ? ` ${conferirAinda} ${conferirAinda === 1 ? 'marcado tem aviso: confira' : 'marcados têm avisos: confira'} antes de gravar.` : ''}${conta('erro') ? ` ${conta('erro')} com erro não ${conta('erro') === 1 ? 'entra' : 'entram'} até ${conta('erro') === 1 ? 'ser corrigida' : 'serem corrigidas'}.` : ''}</p>
-      <div class="linha" style="margin-top:14px">${nada ? '' : html`<button class="botao primario" data-acao="gravarImportacao" ${marcadas ? '' : html`disabled`}>Gravar ${marcadas}</button>`}${s.abas?.[s.aba].ident.tipo === 'generico' ? html`<button class="botao" data-acao="voltarAoMapa">Rever colunas</button>` : ''}${s.banco && s.propostas.some(p => p.situacao !== 'ignorar' && !p.duplicata && !p.antiga) ? html`<button class="botao" data-acao="dispensarDoBanco">Dispensar todos</button>` : ''}<button class="botao" data-acao="recomecarImportacao">${nada ? 'Fechar' : 'Cancelar'}</button></div></section>
+      <div class="linha" style="margin-top:14px">${fila.length && !marcadas ? html`<button class="botao primario" data-acao="proximoArquivo">Ir para o próximo arquivo</button>` : nada ? '' : html`<button class="botao primario" data-acao="gravarImportacao" ${marcadas ? '' : html`disabled`}>Gravar ${marcadas}</button>`}${s.abas?.[s.aba].ident.tipo === 'generico' ? html`<button class="botao" data-acao="voltarAoMapa">Rever colunas</button>` : ''}${s.banco && s.propostas.some(p => p.situacao !== 'ignorar' && !p.duplicata && !p.antiga) ? html`<button class="botao" data-acao="dispensarDoBanco">Dispensar todos</button>` : ''}<button class="botao" data-acao="recomecarImportacao">${nada ? 'Fechar' : 'Cancelar'}</button></div></section>
     ${seguinte()}${saldosDaB3()}
     ${s.falhas?.length ? nota(html`<p>Alguns ativos não foram consultados:</p><ul>${s.falhas.slice(0, 8).map(x => html`<li>${x.texto}</li>`)}</ul>`, 'alerta') : ''}
     <section class="cartao"><header><div class="segmentos" role="group" aria-label="Mostrar">${abas.map(([k, t]) => html`<button data-acao="mostrarPropostas" data-v="${k}" aria-pressed="${String(k === mostrar)}">${t} (${conta(k)})</button>`)}</div>${selecionaveis.length ? html`<label class="marcar mini"><input type="checkbox" data-acao="marcarTodas" ${selecionaveis.every(p => p.incluir) ? html`checked` : ''}> Marcar todas as visíveis</label>` : ''}</header>
@@ -157,6 +157,7 @@ function conferencia() {
 /** Avisos de venda sem saldo na Negociação costumam sumir com a Movimentação, que traz desdobramentos e trocas de código. */
 function seguinte() {
   const semSaldo = s.propostas.some(p => p.incluir && p.checagens?.some(t => /havia só/.test(t)));
+  if (fila.length && !s.propostas.some(p => p.incluir)) return nota(html`<p>Nada deste arquivo está marcado para gravar. O próximo é <b>${fila[0].arquivo}</b>.</p>`);
   if (fila.length) return nota(html`<p>Depois de gravar, você confere <b>${fila[0].arquivo}</b>.${semSaldo ? ' Os avisos de venda sem saldo podem se resolver nele, que traz desdobramentos e trocas de código.' : ''}</p>`);
   return semSaldo && s.abas?.[s.aba].ident.tipo === 'negociacao' ? nota(html`<p>Há vendas sem saldo. Importe também a <b>Movimentação</b>: desdobramentos, bonificações e trocas de código vêm nela.</p>`, 'alerta') : '';
 }
@@ -210,6 +211,7 @@ acoes.dispensarDoBanco = async () => {
   for (const p of s.propostas) p.incluir = false;
   await aplicar({ salvar: dispensar() }); s = null; location.hash = '#/painel'; aviso('Dispensados. Para rever, abra Ajustes › Conexão com B3 e bancos.');
 };
+acoes.proximoArquivo = () => { [s, ...fila] = fila; scrollTo(0, 0); if (s.abas) prepararAba(); else { rever(); acoes.redesenhar(); } };
 acoes.gravarImportacao = async (_, el) => {
   const escolhidas = s.propostas.filter(p => p.incluir), dups = escolhidas.filter(p => p.duplicata).length;
   if (dups && !(await confirmar({ titulo: 'Gravar duplicidades?', texto: `${dups} ${dups === 1 ? 'lançamento marcado parece' : 'lançamentos marcados parecem'} repetir algo que já existe. Se foram negócios diferentes, continue.`, sim: 'Gravar mesmo assim', perigo: false }))) return;
@@ -223,13 +225,10 @@ acoes.gravarImportacao = async (_, el) => {
   }
   // O que você viu e não quis não volta a ser oferecido.
   if (s.banco) salvar.push(...dispensar(p => p.situacao !== 'erro'));
-  await aplicar({ salvar, excluir });
-  // Preço de fim de mês do extrato: vale onde não há outro.
-  if (s.precos) await gravarMercado({ series: Object.fromEntries(Object.entries(s.precos).filter(([id]) => mapa('ativo').has(id)).map(([id, l]) => [id, Object.fromEntries(Object.entries(l).filter(([d]) => !estado.series.get(id)?.pontos[d]))])) });
-  if (fila.length) {
-    [s, ...fila] = fila; aviso(`${escolhidas.length} lançamentos gravados. Agora confira ${s.arquivo}.`);
-    scrollTo(0, 0); if (s.abas) prepararAba(); else { rever(); acoes.redesenhar(); } return;
-  }
+  try { await aplicar({ salvar, excluir }); } catch (e) { el.disabled = false; throw e; }
+  // Preço de fim de mês do extrato: vale onde não há outro. Se ele falhar, os lançamentos já estão gravados e não podem ser oferecidos de novo.
+  if (s.precos) await gravarMercado({ series: Object.fromEntries(Object.entries(s.precos).filter(([id]) => mapa('ativo').has(id)).map(([id, l]) => [id, Object.fromEntries(Object.entries(l).filter(([d]) => !estado.series.get(id)?.pontos[d]))])) }).catch(e => aviso(`Os lançamentos foram gravados, mas não os preços do extrato. ${e.message}`, { erro: true }));
+  if (fila.length) { aviso(`${escolhidas.length} lançamentos gravados. Agora confira ${fila[0].arquivo}.`); return acoes.proximoArquivo(); }
   const so = escolhidas.every(p => p.destino === 'provento'); s = null;
   aviso(`${escolhidas.length} ${escolhidas.length === 1 ? 'lançamento gravado' : 'lançamentos gravados'}. Para voltar atrás, use Operações › Importações.`);
   location.hash = so ? '#/proventos' : '#/posicoes';

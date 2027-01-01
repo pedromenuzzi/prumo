@@ -234,6 +234,13 @@ test('JCP: bruto pela alíquota quando o unitário vem arredondado; dividendo n�
   assert.deepEqual([ps[2].dados.valorBruto, ps[2].dados.imposto], [7.18, 0]);
 });
 
+test('CSV com aspas que não fecham diz a linha, em vez de engolir as seguintes', () => {
+  const cab = 'Data;Ativo;Obs\n10/02/2025;AAAA3;"comprei\n11/03/2025;BBBB4;';
+  assert.throws(() => lerCsv(`${cab}\n12/03/2025;CCCC3;\n`), /aspas abertas na linha 2 não fecham/);
+  assert.throws(() => lerCsv(`${cab}"vendi"\n12/03/2025;CCCC3;\n`), /linha 2/); // outra aspa mais adiante fecharia a errada
+  assert.deepEqual(lerCsv('a;"duas\nlinhas";b\n"c ""d""";e\n'), [['a', 'duas\nlinhas', 'b'], ['c "d"', 'e']]); // quebra de linha dentro de aspas é permitida
+  assert.equal(lerCsv('a;"x "y" z";b\nc;d;e').length, 2); // aspas soltas na mesma linha continuam aceitas
+});
 test('moeda por extenso é reconhecida; o resto vira erro da linha', () => {
   const casos = { 'R$': 'BRL', 'r$ ': 'BRL', real: 'BRL', Reais: 'BRL', brl: 'BRL', 'BRL - Real': 'BRL', 'US$': 'USD', 'U$': 'USD', 'Dólar': 'USD', DOLAR: 'USD', 'dólares': 'USD', 'Dólar americano': 'USD', 'Dólar canadense': 'CAD', '€': 'EUR', Euro: 'EUR', 'Libra esterlina': 'GBP', '': undefined, '$': null, bitcoin: null, XYZ: null, 'USD/BRL': null };
   for (const [texto, codigo] of Object.entries(casos)) assert.equal(lerMoeda(texto), codigo, texto);
