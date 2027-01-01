@@ -1,5 +1,10 @@
 // Gravação local em IndexedDB: um armazém de pares chave → valor por carteira (real e demonstração ficam em bancos separados).
-let banco = null, aberto = null;
+let banco = null, aberto = null, canal = null;
+/** Chama `fn` quando outra aba grava na mesma carteira. */
+export function aoMudarEmOutraAba(fn) {
+  if (!globalThis.BroadcastChannel) return;
+  canal = new BroadcastChannel('prumo'); canal.onmessage = e => { if (e.data === aberto) fn(); };
+}
 
 /** O navegador explica as falhas em inglês e em termos técnicos. Aqui elas viram o que aconteceu e o que fazer. */
 export function explicar(e) {
@@ -29,9 +34,9 @@ export function gravar(pares) {
   return new Promise((ok, erro) => {
     const t = transacao('readwrite', { durability: 'strict' }), s = t.objectStore('itens');
     for (const [c, v] of pares) if (v === undefined) s.delete(c); else s.put(v, c);
-    t.oncomplete = () => ok(); t.onerror = t.onabort = () => erro(explicar(t.error));
+    t.oncomplete = () => { canal?.postMessage(aberto); ok(); }; t.onerror = t.onabort = () => erro(explicar(t.error));
   });
 }
 export async function limpar() {
-  await pronta(transacao('readwrite').objectStore('itens').clear());
+  await pronta(transacao('readwrite').objectStore('itens').clear()); canal?.postMessage(aberto);
 }

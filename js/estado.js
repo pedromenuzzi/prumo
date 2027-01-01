@@ -17,19 +17,35 @@ export const lista = tipo => [...estado.registros[tipo].values()];
 export const preferencias = () => ({ ...PADRAO, ...mapa('preferencia').get('geral') });
 export const demo = () => estado.modo === 'demo';
 
+const vazio = modo => ({ modo, registros: Object.fromEntries(TIPOS.map(t => [t, new Map()])), excluidos: new Map(), series: new Map(), cotacoes: new Map(), meta: {} });
+function preencher(alvo, tudo) {
+  for (const [chave, valor] of tudo) {
+    const i = chave.indexOf('/'), tipo = chave.slice(0, i), id = chave.slice(i + 1);
+    if (tipo === 'serie') alvo.series.set(id, valor);
+    else if (tipo === 'cotacao') alvo.cotacoes.set(id, valor);
+    else if (tipo === 'meta') alvo.meta[id] = valor;
+    else if (tipo === 'excluido') alvo.excluidos.set(id, valor);
+    else alvo.registros[tipo]?.set(id, valor);
+  }
+  return alvo;
+}
 export async function iniciar(modo = localStorage.getItem('prumo-modo') ?? 'real') {
   await cofre.abrir(modo === 'demo' ? 'prumo-demo' : 'prumo');
-  Object.assign(estado, { modo, registros: Object.fromEntries(TIPOS.map(t => [t, new Map()])), excluidos: new Map(), series: new Map(), cotacoes: new Map(), meta: {} });
-  for (const [chave, valor] of await cofre.lerTudo()) {
-    const i = chave.indexOf('/'), tipo = chave.slice(0, i), id = chave.slice(i + 1);
-    if (tipo === 'serie') estado.series.set(id, valor);
-    else if (tipo === 'cotacao') estado.cotacoes.set(id, valor);
-    else if (tipo === 'meta') estado.meta[id] = valor;
-    else if (tipo === 'excluido') estado.excluidos.set(id, valor);
-    else estado.registros[tipo]?.set(id, valor);
-  }
+  Object.assign(estado, vazio(modo)); preencher(estado, await cofre.lerTudo());
   localStorage.setItem('prumo-modo', modo);
   avisar();
+}
+const mesmosLancamentos = (a, b) => a.excluidos.size === b.excluidos.size && TIPOS.every(t => a.registros[t].size === b.registros[t].size && [...a.registros[t]].every(([id, r]) => b.registros[t].get(id)?.atualizadoEm === r.atualizadoEm));
+/** Lê de novo o que está gravado, porque outra aba pode ter mudado. Com `soLancamentos`, só troca se eles forem outros. Devolve se trocou. */
+export async function reler({ soLancamentos = false } = {}) {
+  const { modo } = estado;
+  for (;;) {
+    const antes = estado.revisao, tudo = await cofre.lerTudo();
+    if (estado.modo !== modo) return false;
+    if (estado.revisao !== antes) continue; // esta aba gravou algo durante a leitura
+    const novo = preencher(vazio(modo), tudo); if (soLancamentos && mesmosLancamentos(novo, estado)) return false;
+    Object.assign(estado, novo); avisar(); return true;
+  }
 }
 
 const novoId = () => crypto.randomUUID();

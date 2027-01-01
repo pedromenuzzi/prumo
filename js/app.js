@@ -1,5 +1,6 @@
 import { html, acoes, icone, aviso } from './ui.js';
-import { estado, assinar, iniciar, demo, lista, retrato, juntar, gravarMercado } from './estado.js';
+import { estado, assinar, iniciar, demo, lista, retrato, juntar, reler, gravarMercado } from './estado.js';
+import { aoMudarEmOutraAba } from './cofre.js';
 import { HaRepetidos } from './juntar.js';
 import { perguntarRepetidos } from './telas/repetidos.js';
 import { ligarGraficos } from './graficos.js';
@@ -129,6 +130,7 @@ function rodarSincronia(decisoes) {
     const valida = () => { const s = estado.meta.sincronia; return !sinal.aborted && !demo() && ['repo', 'token', 'senha'].every(k => s?.[k] === c[k]); };
     const anotar = x => gravarMercado({ meta: { sincronia: { ...estado.meta.sincronia, ...x } } });
     try {
+      await reler({ soLancamentos: true }); // outra aba pode ter gravado: junta a partir do que está no aparelho
       const r = await sincronizar(cfg, { retrato, incorporar: j => juntar(j, decisoes), valida }).catch(e => { if (e instanceof HaRepetidos) return { recebidas: 0, repetidos: e.pares }; throw e; }); if (!valida()) return null;
       if (r.recebidas) atualizar().catch(e => console.warn(e));
       await buscarDoBanco(cfg, valida); if (!valida()) return null;
@@ -149,6 +151,8 @@ let assinaturaSalva = '';
 
 async function comecar() {
   await iniciar(); assinaturaSalva = resumoDosDados();
+  // O que outra aba grava aparece aqui também. Espera um instante, porque as gravações costumam vir em sequência.
+  let espera; aoMudarEmOutraAba(() => { clearTimeout(espera); espera = setTimeout(() => reler().then(() => acoes.reverImportacao()).catch(e => console.warn(e)), 150); });
   assinar(() => {
     acoes.redesenhar(); const agora = resumoDosDados();
     if (agora !== assinaturaSalva && !demo() && !sincronizando) { assinaturaSalva = agora; navigator.storage?.persist?.(); clearTimeout(relogio); relogio = setTimeout(sincronizarSe, 6000); }

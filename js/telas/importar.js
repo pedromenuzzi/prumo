@@ -1,6 +1,6 @@
 import { html, acoes, aviso, folha, campo, nota, icone, entregar, confirmar, ErroDeCampo } from '../ui.js';
 import * as f from '../formato.js';
-import { estado, mapa, lista, aplicar, salvar, demo, preferencias, gravarMercado } from '../estado.js';
+import { estado, mapa, lista, aplicar, salvar, demo, preferencias, gravarMercado, reler } from '../estado.js';
 import { visao } from '../visao.js';
 import { lerArquivo } from '../importar/planilha.js';
 import { cobertura, novidades, compararPosicoes, contaProvavel } from '../importar/banco.js';
@@ -211,8 +211,24 @@ acoes.dispensarDoBanco = async () => {
   for (const p of s.propostas) p.incluir = false;
   await aplicar({ salvar: dispensar() }); s = null; location.hash = '#/painel'; aviso('Dispensados. Para rever, abra Ajustes › Conexão com B3 e bancos.');
 };
+/** A carteira mudou por fora desta tela: a conferência aberta é refeita. */
+acoes.reverImportacao = () => { if (s?.propostas) { rever(); acoes.redesenhar(); } };
 acoes.proximoArquivo = () => { [s, ...fila] = fila; scrollTo(0, 0); if (s.abas) prepararAba(); else { rever(); acoes.redesenhar(); } };
+let gravando = false;
 acoes.gravarImportacao = async (_, el) => {
+  if (gravando) return; gravando = true;
+  try { if (!(await mudouPorFora())) await gravarEscolhidas(el); } finally { gravando = false; }
+};
+/** Outra aba pode ter gravado o mesmo arquivo. Se algo que ia entrar passou a ser repetido, desmarca e pede para conferir de novo. */
+async function mudouPorFora() {
+  const iam = s.propostas.filter(p => p.incluir && !p.duplicata);
+  if (!(await reler({ soLancamentos: true }))) return false;
+  rever(); const agora = iam.filter(p => p.duplicata); for (const p of agora) p.manual = null;
+  rever(); acoes.redesenhar();
+  if (agora.length) aviso(`${agora.length === 1 ? '1 lançamento deste arquivo já foi gravado' : `${agora.length} lançamentos deste arquivo já foram gravados`} em outra aba. Nada foi gravado agora: confira a lista de novo.`, { erro: true });
+  return agora.length > 0;
+}
+async function gravarEscolhidas(el) {
   const escolhidas = s.propostas.filter(p => p.incluir), dups = escolhidas.filter(p => p.duplicata).length;
   if (dups && !(await confirmar({ titulo: 'Gravar duplicidades?', texto: `${dups} ${dups === 1 ? 'lançamento marcado parece' : 'lançamentos marcados parecem'} repetir algo que já existe. Se foram negócios diferentes, continue.`, sim: 'Gravar mesmo assim', perigo: false }))) return;
   el.disabled = true;
@@ -233,7 +249,7 @@ acoes.gravarImportacao = async (_, el) => {
   aviso(`${escolhidas.length} ${escolhidas.length === 1 ? 'lançamento gravado' : 'lançamentos gravados'}. Para voltar atrás, use Operações › Importações.`);
   location.hash = so ? '#/proventos' : '#/posicoes';
   atualizar({ manual: true }).catch(() => {});
-};
+}
 export function aposMontar(raiz) {
   const z = raiz.querySelector('[data-soltar]'); if (!z) return;
   z.addEventListener('dragover', e => { e.preventDefault(); z.classList.add('sobre'); });
