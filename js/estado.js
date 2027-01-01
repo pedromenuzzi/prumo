@@ -111,6 +111,7 @@ export function mesclar(local, vindo) {
 
 export function validarRetrato(j) {
   if (j?.formato !== 'prumo-backup' || typeof j.registros !== 'object') throw new Error('Este arquivo não é um backup do Prumo.');
+  if (j.demonstracao) throw new Error('Este backup é da demonstração e não pode entrar na sua carteira.');
   if (j.versao > 1) throw new Error('Este backup foi feito por uma versão mais nova do Prumo. Atualize o app antes de restaurar.');
   for (const t of TIPOS) for (const r of j.registros[t] ?? []) if (!r?.id || !r.atualizadoEm) throw new Error('O backup está incompleto ou foi alterado.');
   return j;

@@ -103,18 +103,28 @@ acoes.atualizar = async () => {
   } finally { ocupado = false; acoes.redesenhar(); }
 };
 
-let sincronizando = null, relogio;
+let sincronizando = null, interromper = null, relogio;
 acoes.sincronizarAgora = async () => { const r = await rodarSincronia(); if (r) aviso(r.recebidas ? 'Sincronizado: chegaram mudanças do outro aparelho.' : 'Sincronizado.'); };
+/** Cancela a sincronia em curso e espera ela sair: depois disto, nada dela grava mais neste aparelho. */
+acoes.pararSincronia = async () => { clearTimeout(relogio); interromper?.abort(); await sincronizando?.catch(() => {}); };
 function rodarSincronia() {
   const c = estado.meta.sincronia; if (!c || demo()) return null;
   return (sincronizando ??= (async () => {
-    try { const r = await sincronizar(c, { retrato, incorporar }); if (r.recebidas) atualizar().catch(e => console.warn(e)); await buscarDoBanco(c); await gravarMercado({ meta: { sincronia: { ...estado.meta.sincronia, em: new Date().toISOString(), erro: undefined } } }); return r; }
-    catch (e) { await gravarMercado({ meta: { sincronia: { ...estado.meta.sincronia, erro: e.message } } }); throw e; }
-  })().finally(() => { sincronizando = null; assinaturaSalva = resumoDosDados(); }));
+    interromper = new AbortController(); const sinal = interromper.signal, cfg = { ...c, sinal };
+    // Vale só para a carteira e a configuração do início: se algo mudar no caminho, para sem gravar nem enviar.
+    const valida = () => { const s = estado.meta.sincronia; return !sinal.aborted && !demo() && ['repo', 'token', 'senha'].every(k => s?.[k] === c[k]); };
+    const anotar = x => gravarMercado({ meta: { sincronia: { ...estado.meta.sincronia, ...x } } });
+    try {
+      const r = await sincronizar(cfg, { retrato, incorporar, valida }); if (!valida()) return null;
+      if (r.recebidas) atualizar().catch(e => console.warn(e));
+      await buscarDoBanco(cfg, valida); if (!valida()) return null;
+      await anotar({ em: new Date().toISOString(), erro: undefined }); return r;
+    } catch (e) { if (!valida()) return null; await anotar({ erro: e.message }); throw e; }
+  })().finally(() => { sincronizando = interromper = null; assinaturaSalva = resumoDosDados(); }));
 }
 /** O Mac deixa os dados do banco, cifrados, no mesmo repositório. Aqui só se lê: o que for novo aparece no Painel para conferir. */
-async function buscarDoBanco(c) {
-  const b = await receberDoBanco(c, estado.meta.banco?.sha); if (!b) return;
+async function buscarDoBanco(c, valida) {
+  const b = await receberDoBanco(c, estado.meta.banco?.sha); if (!b || !valida()) return;
   const { erro, geradoEm, ...resto } = b.pacote;
   await gravarMercado({ meta: { banco: erro ? { ...estado.meta.banco, sha: b.sha, erro, erroEm: geradoEm } : { ...resto, geradoEm, sha: b.sha } } });
 }

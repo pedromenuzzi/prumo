@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cifrar, decifrar } from '../js/cripto.js';
-import { mesclar } from '../js/estado.js';
-import { sincronizar, impressao } from '../js/sincronia.js';
+import { mesclar, validarRetrato } from '../js/estado.js';
+import { sincronizar, impressao, SincroniaInterrompida } from '../js/sincronia.js';
 import { lerCotahist } from '../js/fontes/cotahist.js';
 import { doCatalogo } from '../js/fontes/brapi.js';
 import { pregao } from '../js/datas.js';
@@ -56,6 +56,28 @@ test('sincronização recusa repositório público e token inválido', async () 
   const a = aparelho(pacote());
   await assert.rejects(sincronizar({ repo: 'u/dados', token: 'certo', senha: 'x', buscar: github({ privado: false }).buscar }, a), /público/);
   await assert.rejects(sincronizar({ repo: 'u/dados', token: 'errado', senha: 'x', buscar: github().buscar }, a), /recusou o token/);
+});
+test('sincronização recusa o arquivo da demonstração e não envia a demonstração', async () => {
+  const cfg = { repo: 'u/dados', token: 'certo', senha: 'frase' }, gh = github();
+  const real = aparelho(pacote([{ id: 'a', atualizadoEm: '1' }])), falso = { ...pacote([{ id: 'x', atualizadoEm: '9' }]), demonstracao: true };
+  await assert.rejects(sincronizar({ ...cfg, buscar: gh.buscar }, { ...real, retrato: () => falso }), SincroniaInterrompida); assert.equal(gh.envios(), 0);
+  const sujo = github(); await sujo.buscar('/contents/carteira.prumo.json', { method: 'PUT', headers: { Authorization: 'certo' }, body: JSON.stringify({ content: Buffer.from(await cifrar(falso, 'frase')).toString('base64') }) });
+  await assert.rejects(sincronizar({ ...cfg, buscar: sujo.buscar }, real), /é da demonstração/); assert.equal(sujo.envios(), 1); assert.equal(real.ver().registros.operacao.length, 1);
+  assert.throws(() => validarRetrato(falso), /demonstração/);
+});
+test('sincronização interrompida no meio não grava nem envia nada', async () => {
+  const cfg = { repo: 'u/dados', token: 'certo', senha: 'frase' }, gh = github();
+  await sincronizar({ ...cfg, buscar: gh.buscar }, aparelho(pacote([{ id: 'b', atualizadoEm: '1' }])));
+  // A pessoa muda de carteira, ou cancela, logo depois do enésimo pedido à rede.
+  for (const n of [1, 2]) for (const jeito of ['modo', 'sinal']) {
+    const a = aparelho(pacote([{ id: 'a', atualizadoEm: '1' }])), controle = new AbortController(); let pedidos = 0, mudou = false;
+    const buscar = async (...x) => { const r = await gh.buscar(...x); if (++pedidos === n) { if (jeito === 'modo') mudou = true; else controle.abort(); } return r; };
+    await assert.rejects(sincronizar({ ...cfg, buscar, sinal: controle.signal }, { ...a, valida: () => !mudou }), SincroniaInterrompida);
+    assert.equal(a.ver().registros.operacao.length, 1); assert.equal(gh.envios(), 1);
+  }
+  // Aqui a mudança acontece depois de juntar: o que já foi lido fica, mas nada sobe.
+  const a = aparelho(pacote([{ id: 'a', atualizadoEm: '1' }])); let mudou = false;
+  await assert.rejects(sincronizar({ ...cfg, buscar: gh.buscar }, { ...a, incorporar: async j => { const r = await a.incorporar(j); mudou = true; return r; }, valida: () => !mudou }), SincroniaInterrompida); assert.equal(gh.envios(), 1);
 });
 
 const linhaB3 = (data, cod, preco, { mercado = '010', fator = 1 } = {}) => {

@@ -39,11 +39,11 @@ function menu() {
     <section class="cartao"><header><h2>Animações</h2>${segmentos('movimento', escolhaDeMovimento() ?? 'auto', [['auto', 'Automático'], ['sim', 'Sempre'], ['nao', 'Nunca']], 'Animações')}</header><p class="mini suave">Automático segue o ajuste “Reduzir movimento” do aparelho, que agora está ${sistemaReduz() ? 'ligado: os gráficos aparecem prontos' : 'desligado: os gráficos se desenham'}. A escolha vale só para este aparelho.</p></section>
     <section class="cartao"><div class="linha">${demo() ? html`<button class="botao" data-acao="sairDemo">Sair da demonstração</button>` : html`<button class="botao" data-acao="entrarDemo">Ver demonstração</button><button class="botao perigo" data-acao="apagarTudo">Apagar todos os dados</button>`}</div><p class="mini suave" style="margin-top:12px">Os dados ficam gravados neste navegador. O Prumo não tem servidor nem coleta nada.</p></section></div>`;
 }
-acoes.entrarDemo = async () => { await entrarNaDemo(); location.hash = '#/painel'; acoes.redesenhar(); };
+acoes.entrarDemo = async () => { await acoes.pararSincronia(); await entrarNaDemo(); location.hash = '#/painel'; acoes.redesenhar(); };
 acoes.sairDemo = async () => { await iniciar('real'); location.hash = '#/painel'; acoes.redesenhar(); atualizar().catch(() => {}); };
 acoes.apagarTudo = async () => {
   if (!(await confirmar({ titulo: 'Apagar tudo?', texto: 'Operações, proventos, preços e chaves deste aparelho serão apagados. Isso não pode ser desfeito. Faça um backup antes, se quiser guardar.', sim: 'Apagar tudo' }))) return;
-  await apagarTudo(); aviso('Todos os dados deste aparelho foram apagados.'); location.hash = '#/painel';
+  const c = estado.meta.sincronia; await acoes.pararSincronia(); await apagarTudo(); aviso(`Todos os dados deste aparelho foram apagados.${c ? ' A cópia cifrada continua no seu GitHub.' : ''}`); location.hash = '#/painel';
 };
 
 function fontes() {
@@ -135,7 +135,7 @@ acoes.restaurar = async (_, el) => {
   const arq = el.files[0]; el.value = ''; if (!arq) return;
   if (demo()) return aviso('Saia da demonstração para restaurar um backup.');
   let j; try { j = JSON.parse(await arq.text()); } catch { throw new Error('O arquivo não é um backup válido.'); }
-  validarRetrato(j); if (j.demonstracao) throw new Error('Este backup é da demonstração e não pode entrar na sua carteira.');
+  validarRetrato(j);
   const tem = lista('operacao').length + lista('provento').length, conta = t => j.registros[t]?.length ?? 0;
   folha({ titulo: 'Restaurar backup', salvar: 'Restaurar', corpo: html`<p>Feito em ${f.dataHora(j.geradoEm)}, com ${conta('operacao')} operações, ${conta('provento')} proventos e ${conta('evento')} eventos.</p>${tem ? campo('O que fazer com os dados deste aparelho', 'modo', { valor: 'juntar', opcoes: [['juntar', 'Juntar: vence a alteração mais recente'], ['substituir', 'Substituir: apagar os daqui']], dica: 'Para substituir, você guarda antes uma cópia do que está aqui.' }) : html`<input type="hidden" name="modo" value="juntar">`}`,
     async aoSalvar(d) { if (d.modo === 'substituir' && !(await entregar(`prumo-antes-de-restaurar-${hoje()}.json`, JSON.stringify(retrato())))) throw new ErroDeCampo({ modo: 'A cópia do que está aqui não foi guardada, então nada foi apagado nem restaurado.' }); const m = await incorporar(j, d.modo); aviso(m ? 'Backup restaurado.' : 'Nada mudou: os dados já estavam aqui.'); atualizar({ manual: true }).catch(() => {}); } });
@@ -163,10 +163,10 @@ acoes.configurarSincronia = () => {
     async aoSalvar(d) {
       const n = { repo: d.repo.trim(), token: d.token.trim() || c.token, senha: d.senha || c.senha };
       if (!n.token) throw new Error('Informe o token.'); if (!(n.senha?.length >= 12)) throw new Error('A frase-senha precisa ter pelo menos 12 caracteres.');
-      await testar(n); await gravarMercado({ meta: { sincronia: n } }); await acoes.sincronizarAgora();
+      await testar(n); await acoes.pararSincronia(); await gravarMercado({ meta: { sincronia: n } }); await acoes.sincronizarAgora();
     } });
 };
-acoes.desligarSincronia = async () => { await gravarMercado({ meta: { sincronia: undefined } }); aviso('Sincronização desligada neste aparelho. O arquivo cifrado continua no seu GitHub.'); };
+acoes.desligarSincronia = async () => { await acoes.pararSincronia(); await gravarMercado({ meta: { sincronia: undefined } }); aviso('Sincronização desligada neste aparelho. O arquivo cifrado continua no seu GitHub.'); };
 
 /** Estado da busca no banco, com o que ela trouxe da última vez. */
 function painelDoBanco() {

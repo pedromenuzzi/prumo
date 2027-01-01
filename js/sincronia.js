@@ -6,11 +6,13 @@ const ARQUIVO = 'carteira.prumo.json', BANCO = 'banco.prumo.json', API = 'https:
 const utf8B64 = t => btoa(unescape(encodeURIComponent(t)));
 
 export class ErroSincronia extends Error {}
+/** A sincronia parou porque a pessoa desligou, apagou os dados ou abriu a demonstração. Não é falha. */
+export class SincroniaInterrompida extends Error { constructor() { super('A sincronização foi interrompida.'); } }
 async function pedir(cfg, caminho, opcoes = {}) {
   let r;
   try {
-    r = await (cfg.buscar ?? fetch)(`${API}/repos/${cfg.repo}${caminho}`, { ...opcoes, cache: 'no-store', headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${cfg.token}`, 'X-GitHub-Api-Version': '2022-11-28', ...opcoes.headers } });
-  } catch { throw Object.assign(new ErroSincronia('Sem conexão com o GitHub. Seus dados continuam salvos neste aparelho.'), { rede: true }); }
+    r = await (cfg.buscar ?? fetch)(`${API}/repos/${cfg.repo}${caminho}`, { ...opcoes, signal: cfg.sinal, cache: 'no-store', headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${cfg.token}`, 'X-GitHub-Api-Version': '2022-11-28', ...opcoes.headers } });
+  } catch { if (cfg.sinal?.aborted) throw new SincroniaInterrompida(); throw Object.assign(new ErroSincronia('Sem conexão com o GitHub. Seus dados continuam salvos neste aparelho.'), { rede: true }); }
   if (r.status === 401) throw new ErroSincronia('O GitHub recusou o token. Ele pode ter vencido: gere outro e atualize aqui.');
   if (r.status === 403) throw new ErroSincronia('O token não tem permissão de leitura e escrita (Contents) nesse repositório.');
   return r;
@@ -35,15 +37,19 @@ async function baixar(cfg, arquivo = ARQUIVO, conhecido = null) {
 /**
  * Baixa, junta e envia. Se outro aparelho gravar no meio do caminho, o GitHub recusa o envio e tudo recomeça.
  * @param incorporar (pacote) => Promise<quantas mudanças vieram>
+ * @param valida () => a carteira aberta ainda é a do início? Conferido depois de cada espera, antes de gravar ou enviar.
  */
-export async function sincronizar(cfg, { retrato, incorporar }) {
+export async function sincronizar(cfg, { retrato, incorporar, valida = () => true }) {
+  const seguir = () => { if (cfg.sinal?.aborted || !valida()) throw new SincroniaInterrompida(); };
   await testar(cfg);
   for (let tentativa = 0; tentativa < 3; tentativa++) {
-    const { sha, pacote } = await baixar(cfg);
-    const recebidas = pacote ? await incorporar(pacote) : 0;
-    const meu = retrato();
+    const { sha, pacote } = await baixar(cfg); seguir();
+    if (pacote?.demonstracao) throw new ErroSincronia(`O arquivo ${ARQUIVO} do seu GitHub é da demonstração, não da sua carteira. Nada dele entrou aqui. Apague esse arquivo no repositório e sincronize de novo.`);
+    const recebidas = pacote ? await incorporar(pacote) : 0; seguir();
+    const meu = retrato(); if (meu.demonstracao) throw new SincroniaInterrompida();
     if (pacote && impressao(meu) === impressao(pacote)) return { recebidas, enviou: false };
-    const r = await pedir(cfg, `/contents/${ARQUIVO}`, { method: 'PUT', body: JSON.stringify({ message: 'Atualiza a carteira (cifrada)', content: utf8B64(await cifrar(meu, cfg.senha)), ...(sha && { sha }) }) });
+    const content = utf8B64(await cifrar(meu, cfg.senha)); seguir();
+    const r = await pedir(cfg, `/contents/${ARQUIVO}`, { method: 'PUT', body: JSON.stringify({ message: 'Atualiza a carteira (cifrada)', content, ...(sha && { sha }) }) });
     if (r.ok) return { recebidas, enviou: true };
     if (r.status !== 409 && r.status !== 422) throw new ErroSincronia(`O GitHub recusou o envio (erro ${r.status}).`);
   }
