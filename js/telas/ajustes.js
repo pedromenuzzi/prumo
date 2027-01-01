@@ -136,7 +136,7 @@ acoes.restaurar = async (_, el) => {
   const arq = el.files[0]; el.value = ''; if (!arq) return;
   if (demo()) return aviso('Saia da demonstração para restaurar um backup.');
   let j; try { j = JSON.parse(await arq.text()); } catch { throw new Error('O arquivo não é um backup válido.'); }
-  validarRetrato(j);
+  validarRetrato(j, mapa('ativo'));
   const tem = ['operacao', 'provento', 'evento', 'caixa'].some(t => lista(t).length), conta = t => j.registros[t]?.length ?? 0;
   folha({ titulo: 'Restaurar backup', salvar: 'Restaurar', corpo: html`<p>Feito em ${f.dataHora(j.geradoEm)}, com ${conta('operacao')} operações, ${conta('provento')} proventos e ${conta('evento')} eventos.</p>${tem ? campo('O que fazer com os dados deste aparelho', 'modo', { valor: 'juntar', opcoes: [['juntar', 'Juntar: vence a alteração mais recente'], ['substituir', 'Substituir: apagar os daqui']], dica: 'Para substituir, você guarda antes uma cópia do que está aqui.' }) : html`<input type="hidden" name="modo" value="juntar">`}`,
     async aoSalvar(d) {

@@ -131,7 +131,7 @@ function ligarSeletor(form, inicial, aoMudar = () => {}) {
 const salvarAtivoSeNovo = a => (mapa('ativo').has(a.id) ? [] : [['ativo', a]]);
 const listaDeContas = () => html`<datalist id="contas">${contas().map(c => html`<option value="${c}">`)}</datalist>`;
 const campoConta = v => html`${campo('Corretora', 'conta', { valor: v ?? ultimaConta(), atributos: 'list="contas" placeholder="Ex.: Inter"' })}${listaDeContas()}`;
-const ultimaConta = () => lista('operacao').sort((a, b) => b.criadoEm.localeCompare(a.criadoEm))[0]?.conta ?? '';
+const ultimaConta = () => lista('operacao').sort((a, b) => (b.criadoEm ?? '').localeCompare(a.criadoEm ?? ''))[0]?.conta ?? '';
 const depoisDeGravar = () => { if (!demo()) atualizar({ manual: true }).catch(() => {}); };
 
 // ——— Compra e venda ———

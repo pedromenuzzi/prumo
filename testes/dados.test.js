@@ -37,6 +37,17 @@ test('juntar: aponta o mesmo negócio registrado em separado nos dois aparelhos,
   const ev = id => ({ id, tipo: 'desdobramento', ativoId: 'B3:AAAA3', data: '2025-02-10', de: 1, para: 2, atualizadoEm: '1' });
   assert.deepEqual(contar([ev('a')], [ev('b')], 'evento'), ['b']);
 });
+test('backup com registro defeituoso é recusado com o motivo; o que o app grava é aceito', () => {
+  const T = '2026-01-01T00:00:00.000Z', base = () => { const p = pacote([{ id: 'o', tipo: 'compra', ativoId: 'B3:AAAA3', data: '2025-02-10', quantidade: 100, preco: 36.5, atualizadoEm: T }]); p.registros.ativo = [{ id: 'B3:AAAA3', ticker: 'AAAA3', moeda: 'BRL', atualizadoEm: T }]; return p; };
+  const com = mexer => { const p = base(), r = p.registros; mexer(r, p); return p; }, por = (t, x) => r => { r[t].push({ id: 'z', ativoId: 'B3:AAAA3', atualizadoEm: T, ...x }); };
+  const ruins = [[r => { r.ativo[0].moeda = 'R$'; }, /Ativo AAAA3: moeda “R\$” desconhecida/], [r => { r.operacao[0].data = null; }, /Operação AAAA3: data inválida/], [r => { r.operacao[0].data = '2025-02-31'; }, /data inválida/], [r => { r.operacao[0].quantidade = '100'; }, /quantidade inválida/], [r => { r.operacao[0].tipo = 'troca'; }, /compra ou venda/], [r => { r.operacao[0].ativoId = 'B3:XXXX3'; }, /B3:XXXX3 não está no backup/],
+    [r => { r.operacao = { a: 1 }; }, /incompleto/], [(_, p) => { p.series = { 'B3:AAAA3': null }; }, /incompleto/], [por('evento', { tipo: 'desdobramento', data: '2025-03-01', de: 0, para: 2 }), /proporção/], [por('evento', { tipo: 'troca', data: '2025-03-01', de: 1, para: 1, destinoId: 'B3:CCCC3' }), /B3:CCCC3/], [por('provento', { status: 'recebido', valorBruto: 10 }), /data de pagamento/], [por('caixa', { data: '2025-03-01', moeda: 'real', valor: 1 }), /moeda/]];
+  for (const [mexer, motivo] of ruins) assert.throws(() => validarRetrato(com(mexer)), motivo);
+  assert.throws(() => validarRetrato(com(r => { for (let i = 0; i < 5; i++) r.operacao.push({ ...r.operacao[0], id: `n${i}`, preco: null }); })), /5 registros com defeito.*e mais 2/);
+  const bons = [r => r, por('operacao', { tipo: 'compra', data: '2025-03-01', quantidade: 1, preco: 0 }), por('evento', { tipo: 'descoberto', data: '2025-03-01' }), por('evento', { tipo: 'bonificacao', data: '2025-03-01', percentual: 5 }), por('provento', { status: 'anunciado', valorBruto: 10 }), por('preferencia', { modoCaixa: 'informado' })];
+  for (const mexer of bons) validarRetrato(com(mexer));
+  assert.ok(validarRetrato(com(r => { r.operacao[0].ativoId = 'B3:BBBB4'; }), new Map([['B3:BBBB4', {}]]))); // ao juntar, vale o ativo que já está aqui
+});
 
 /** Simula a API de conteúdo do GitHub, com recusa quando o sha está velho. */
 function github({ privado = true, corrida } = {}) {

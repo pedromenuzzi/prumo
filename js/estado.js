@@ -1,6 +1,7 @@
 // Estado em memória + gravação. Todo registro tem id, criadoEm e atualizadoEm; exclusões deixam uma marca
 // para que a sincronização entre aparelhos não ressuscite o que foi apagado.
 import * as cofre from './cofre.js';
+import { dataValida } from './datas.js';
 
 export const TIPOS = ['ativo', 'operacao', 'evento', 'provento', 'caixa', 'preferencia'];
 const PADRAO = { id: 'geral', modoCaixa: 'informado' };
@@ -109,17 +110,37 @@ export function mesclar(local, vindo) {
   return { salvar, excluir };
 }
 
-export function validarRetrato(j) {
-  if (j?.formato !== 'prumo-backup' || typeof j.registros !== 'object') throw new Error('Este arquivo não é um backup do Prumo.');
+const ROTULO = { ativo: 'Ativo', operacao: 'Operação', evento: 'Evento', provento: 'Provento', caixa: 'Caixa', preferencia: 'Preferências' };
+const numero = (v, min = -Infinity) => Number.isFinite(v) && v >= min, moedaValida = m => /^[A-Z]{3}$/.test(m);
+/** O que impede um registro de entrar: só o que quebraria as telas ou as contas. Devolve o motivo ou null. */
+function defeito(tipo, r, temAtivo) {
+  if (!r?.id || !r.atualizadoEm) return 'sem identificação ou data de alteração';
+  if (tipo === 'ativo') return !r.ticker ? 'sem código' : r.moeda != null && !moedaValida(r.moeda) ? `moeda “${r.moeda}” desconhecida` : null;
+  if (tipo === 'preferencia') return null;
+  if (tipo === 'caixa') return !dataValida(r.data) ? 'data inválida' : !numero(r.valor) ? 'valor inválido' : [r.moeda, r.moedaDestino].some(m => m != null && !moedaValida(m)) ? 'moeda desconhecida' : null;
+  if (!temAtivo(r.ativoId)) return `o ativo ${r.ativoId ?? ''} não está no backup`;
+  if (tipo === 'provento') return !dataValida(r.dataPagamento) && (r.dataPagamento != null || r.status === 'recebido') ? 'data de pagamento inválida' : !numero(r.valorBruto) ? 'valor inválido' : null;
+  if (!dataValida(r.data)) return 'data inválida';
+  if (tipo === 'operacao') return !['compra', 'venda'].includes(r.tipo) ? 'não diz se é compra ou venda' : !numero(r.quantidade, 0) ? 'quantidade inválida' : !numero(r.preco, 0) ? 'preço inválido' : ['taxas', 'cambio'].some(k => r[k] != null && !numero(r[k])) ? 'taxa ou câmbio inválido' : null;
+  if (r.tipo === 'troca' && !temAtivo(r.destinoId)) return `o ativo ${r.destinoId ?? ''} não está no backup`;
+  return ['desdobramento', 'grupamento', 'troca'].includes(r.tipo) && !(r.de > 0 && r.para > 0 && numero(r.para / r.de)) ? 'proporção inválida' : r.tipo === 'bonificacao' && !numero(r.percentual) ? 'percentual inválido' : null;
+}
+/** Recusa, com o motivo, um arquivo que estragaria a carteira. `daqui` são os ativos deste aparelho, quando o backup vai se juntar a eles. */
+export function validarRetrato(j, daqui) {
+  if (j?.formato !== 'prumo-backup' || !j.registros || typeof j.registros !== 'object') throw new Error('Este arquivo não é um backup do Prumo.');
   if (j.demonstracao) throw new Error('Este backup é da demonstração e não pode entrar na sua carteira.');
   if (j.versao > 1) throw new Error('Este backup foi feito por uma versão mais nova do Prumo. Atualize o app antes de restaurar.');
-  for (const t of TIPOS) for (const r of j.registros[t] ?? []) if (!r?.id || !r.atualizadoEm) throw new Error('O backup está incompleto ou foi alterado.');
+  const incompleto = () => new Error('O backup está incompleto ou foi alterado. Nada foi gravado.');
+  if (TIPOS.some(t => j.registros[t] != null && !Array.isArray(j.registros[t])) || Object.values(j.series ?? {}).some(s => !s || typeof s !== 'object' || Object.values(s).some(x => !Array.isArray(x)))) throw incompleto();
+  const ids = new Set((j.registros.ativo ?? []).map(a => a?.id)), temAtivo = id => ids.has(id) || Boolean(daqui?.has(id)), ruins = [];
+  for (const t of TIPOS) for (const r of j.registros[t] ?? []) { const m = defeito(t, r, temAtivo); if (m) ruins.push(`${[ROTULO[t], r?.ticker ?? r?.ativoId?.split?.(':')[1]].filter(Boolean).join(' ')}: ${m}`); }
+  if (ruins.length) throw new Error(`O backup tem ${ruins.length === 1 ? '1 registro' : `${ruins.length} registros`} com defeito, e nada foi gravado. ${ruins.slice(0, 3).join('; ')}${ruins.length > 3 ? `; e mais ${ruins.length - 3}` : ''}.`);
   return j;
 }
 
 /** modo 'juntar' preserva o que há aqui; 'substituir' apaga tudo antes. As datas originais são mantidas. */
 export async function incorporar(j, modo = 'juntar') {
-  validarRetrato(j);
+  validarRetrato(j, modo === 'substituir' ? null : mapa('ativo'));
   const pares = [];
   if (modo === 'substituir') {
     for (const [c] of await cofre.lerTudo()) if (!c.startsWith('meta/')) pares.push([c, undefined]);
