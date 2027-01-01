@@ -26,7 +26,7 @@ export function atualizar(opcoes = {}) {
   if (emCurso) return emCurso.then(r => (opcoes.manual && semPreco() ? atualizar(opcoes) : r));
   return (emCurso = executar(opcoes).finally(() => { emCurso = null; }));
 }
-const semPreco = () => posicoesAtuais().some(e => Math.abs(e.q) > 1e-8 && e.ativo.mercado === 'B3' && !estado.cotacoes.has(e.ativo.id));
+export const semPreco = () => posicoesAtuais().some(e => Math.abs(e.q) > 1e-8 && e.ativo.mercado === 'B3' && !estado.cotacoes.has(e.ativo.id));
 
 async function executar({ manual = false } = {}) {
   if (demo()) return { falhas: [], demo: true };

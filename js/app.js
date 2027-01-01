@@ -6,7 +6,7 @@ import { perguntarRepetidos } from './telas/repetidos.js';
 import { ligarGraficos } from './graficos.js';
 import { novaVisita, contar, recontar, entrar, parar, parado, fotografar, fluir, esconderDica } from './animacao.js';
 import { filtro } from './visao.js';
-import { atualizar } from './atualizar.js';
+import { atualizar, semPreco } from './atualizar.js';
 import { sincronizar, receberDoBanco } from './sincronia.js';
 import './formularios.js';
 import * as painel from './telas/painel.js';
@@ -132,7 +132,7 @@ function rodarSincronia(decisoes) {
     try {
       await reler({ soLancamentos: true }); // outra aba pode ter gravado: junta a partir do que está no aparelho
       const r = await sincronizar(cfg, { retrato, incorporar: j => juntar(j, decisoes), valida }).catch(e => { if (e instanceof HaRepetidos) return { recebidas: 0, repetidos: e.pares }; throw e; }); if (!valida()) return null;
-      if (r.recebidas) atualizar().catch(e => console.warn(e));
+      if (r.recebidas) atualizar({ manual: semPreco() }).catch(e => console.warn(e)); // ativo novo do outro aparelho: busca a cotação já
       await buscarDoBanco(cfg, valida); if (!valida()) return null;
       await anotar({ erro: undefined, repetidos: r.repetidos?.length, ...(!r.repetidos && { em: new Date().toISOString() }) }); return r;
     } catch (e) { if (!valida()) return null; await anotar({ erro: e.message }); throw e; }
