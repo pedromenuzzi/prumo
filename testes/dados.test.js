@@ -4,7 +4,7 @@ import { cifrar, decifrar } from '../js/cripto.js';
 import { explicar } from '../js/cofre.js';
 import { mesclar, validarRetrato } from '../js/estado.js';
 import { sincronizar, impressao, SincroniaInterrompida } from '../js/sincronia.js';
-import { repetidosAoJuntar } from '../js/importar/conferir.js';
+import { paresRepetidos, semRepetir, HaRepetidos } from '../js/juntar.js';
 import { lerCotahist } from '../js/fontes/cotahist.js';
 import { doCatalogo } from '../js/fontes/brapi.js';
 import { pregao } from '../js/datas.js';
@@ -27,7 +27,7 @@ test('mesclar: vence a alteração mais recente e o que foi excluído não volta
 });
 test('juntar: aponta o mesmo negócio registrado em separado nos dois aparelhos, e só ele', () => {
   const o = (id, x = {}) => ({ id, tipo: 'compra', ativoId: 'B3:AAAA3', data: '2025-02-10', quantidade: 100, preco: 36.5, atualizadoEm: '1', ...x });
-  const contar = (daqui, dela, t = 'operacao') => { const l = local(pacote()), b = pacote(); for (const x of daqui) l.registros[t].set(x.id, x); b.registros[t] = dela; return repetidosAoJuntar(l.registros, b.registros, mesclar(l, b).salvar).map(([, r]) => r.id); };
+  const contar = (daqui, dela, t = 'operacao') => { const l = local(pacote()), b = pacote(); for (const x of daqui) l.registros[t].set(x.id, x); b.registros[t] = dela; return paresRepetidos(l, b, mesclar(l, b)).map(p => p.vindo.id); };
   assert.deepEqual(contar([o('a1')], [o('b1')]), ['b1']);
   assert.deepEqual(contar([o('a1'), o('a2')], [o('b1'), o('b2'), o('b3')]), ['b1', 'b2']); // dois iguais aqui explicam só dois de lá
   assert.deepEqual(contar([o('a1')], [o('a1', { atualizadoEm: '2', preco: 37 })]), []); // o mesmo lançamento, alterado
@@ -35,8 +35,22 @@ test('juntar: aponta o mesmo negócio registrado em separado nos dois aparelhos,
   assert.deepEqual(contar([o('a1')], [o('b1', { data: '2025-02-11' })]), []);
   const cx = (id, valor) => ({ id, tipo: 'aporte', data: '2025-02-10', moeda: 'BRL', valor, atualizadoEm: '1' });
   assert.deepEqual(contar([cx('a', 500)], [cx('b', 500), cx('c', 200)], 'caixa'), ['b']);
-  const ev = id => ({ id, tipo: 'desdobramento', ativoId: 'B3:AAAA3', data: '2025-02-10', de: 1, para: 2, atualizadoEm: '1' });
+  const ev = (id, data = '2025-02-10') => ({ id, tipo: 'desdobramento', ativoId: 'B3:AAAA3', data, de: 1, para: 2, atualizadoEm: '1' });
   assert.deepEqual(contar([ev('a')], [ev('b')], 'evento'), ['b']);
+  assert.deepEqual(contar([ev('a')], [ev('b', '2025-02-12')], 'evento'), ['b']); // data ex em um, dia do crédito no outro
+  assert.deepEqual(contar([ev('a')], [ev('b', '2025-03-12')], 'evento'), []);
+});
+test('juntar: o mesmo negócio fica uma vez só, e a escolha vale para os dois aparelhos', () => {
+  const o = (id, x = {}) => ({ id, tipo: 'compra', ativoId: 'B3:AAAA3', data: '2025-02-10', quantidade: 100, preco: 36.5, atualizadoEm: '2025-03-01', ...x });
+  const juntar = (daqui, dela, t = 'operacao') => { const l = local(pacote()), b = pacote(); l.registros[t].set(daqui.id, daqui); b.registros[t] = [dela]; const m = mesclar(l, b), r = semRepetir(m, paresRepetidos(l, b, m), '2025-04-01'); return [r.salvar.map(([, x]) => x.id), r.excluir]; };
+  assert.deepEqual(juntar(o('a'), o('b', { atualizadoEm: '2025-03-02' })), [['b'], [['operacao/a', '2025-04-01', true]]]); // vence a alteração mais recente
+  assert.deepEqual(juntar(o('a', { atualizadoEm: '2025-03-02' }), o('b')), [[], [['operacao/b', '2025-04-01', false]]]);
+  assert.deepEqual(juntar(o('a'), o('b', { atualizadoEm: '2099-01-01' }))[1], [['operacao/a', '2025-04-01', true]]);
+  assert.deepEqual(juntar(o('a', { atualizadoEm: '2099-01-02' }), o('b', { atualizadoEm: '2099-01-01' }))[1], [['operacao/b', '2099-01-01', false]]); // relógio adiantado não traz o excluído de volta
+  const pv = (id, status, x = {}) => ({ id, tipo: 'jcp', ativoId: 'B3:AAAA3', dataPagamento: '2025-02-10', valorBruto: 10, status, atualizadoEm: '2025-03-01', ...x });
+  assert.deepEqual(juntar(pv('a', 'recebido'), pv('b', 'anunciado', { atualizadoEm: '2025-03-09' }), 'provento')[1][0][0], 'provento/b'); // o recebido vale mais que o anunciado
+  const ev = (id, data) => ({ id, tipo: 'desdobramento', ativoId: 'B3:AAAA3', data, de: 1, para: 2, atualizadoEm: '2025-03-01' });
+  assert.deepEqual(juntar(ev('a', '2025-02-12'), ev('b', '2025-02-10'), 'evento'), [['b'], [['evento/a', '2025-04-01', true]]]); // fica a data ex, que vem antes
 });
 test('backup com registro defeituoso é recusado com o motivo; o que o app grava é aceito', () => {
   const T = '2026-01-01T00:00:00.000Z', base = () => { const p = pacote([{ id: 'o', tipo: 'compra', ativoId: 'B3:AAAA3', data: '2025-02-10', quantidade: 100, preco: 36.5, atualizadoEm: T }]); p.registros.ativo = [{ id: 'B3:AAAA3', ticker: 'AAAA3', moeda: 'BRL', atualizadoEm: T }]; return p; };
@@ -74,6 +88,34 @@ function github({ privado = true, corrida } = {}) {
   };
 }
 const aparelho = p => { let atual = p; return { ver: () => atual, retrato: () => atual, incorporar: async j => { const l = local(atual), m = mesclar(l, j); for (const [t, x] of m.salvar) l.registros[t].set(x.id, x); atual = { ...atual, registros: Object.fromEntries(Object.entries(l.registros).map(([t, mm]) => [t, [...mm.values()]])) }; return m.salvar.length; } }; };
+
+/** Como o app: para quando há lançamentos iguais sem resposta; com resposta, grava exclusões também. */
+function aparelhoQuePergunta(p) {
+  const l = local(p);
+  const a = { decisoes: new Map(), ids: () => [...l.registros.operacao.keys()].sort(), retrato: () => ({ ...pacote(), registros: Object.fromEntries(Object.entries(l.registros).map(([t, m]) => [t, [...m.values()]])), excluidos: Object.fromEntries(l.excluidos) }),
+    incorporar: async j => {
+      const m = mesclar(l, j), pares = paresRepetidos(l, j, m); if (pares.some(x => !a.decisoes.has(x.chave))) throw new HaRepetidos(pares);
+      const r = semRepetir(m, pares.filter(x => a.decisoes.get(x.chave)), '2025-04-01');
+      for (const [t, x] of r.salvar) { l.registros[t].set(x.id, x); l.excluidos.delete(`${t}/${x.id}`); }
+      for (const [k, q] of r.excluir) { const i = k.indexOf('/'); l.registros[k.slice(0, i)].delete(k.slice(i + 1)); l.excluidos.set(k, q); }
+      return r.salvar.length + r.excluir.length;
+    } };
+  return a;
+}
+test('sincronização com o mesmo extrato nos dois aparelhos: espera a resposta e depois converge', async () => {
+  const o = (id, x = {}) => ({ id, tipo: 'compra', ativoId: 'B3:AAAA3', data: '2025-02-10', quantidade: 100, preco: 36.5, atualizadoEm: '2025-03-01', ...x }), outro = { data: '2025-02-11' };
+  for (const mesmo of [true, false]) {
+    const note = aparelhoQuePergunta(pacote([o('a1'), o('a2', outro)])), fone = aparelhoQuePergunta(pacote([o('b1', { atualizadoEm: '2025-03-05' }), o('b2', outro), o('b3', { data: '2025-02-12' })]));
+    const gh = github(), cfg = { repo: 'u/dados', token: 'certo', senha: 'frase', buscar: gh.buscar };
+    await sincronizar(cfg, note);
+    const e = await sincronizar(cfg, fone).catch(x => x); assert.ok(e instanceof HaRepetidos); assert.equal(e.pares.length, 2);
+    assert.equal(gh.envios(), 1); assert.deepEqual(fone.ids(), ['b1', 'b2', 'b3']); // sem resposta, nada é gravado nem enviado
+    for (const p of e.pares) fone.decisoes.set(p.chave, mesmo);
+    await sincronizar(cfg, fone); await sincronizar(cfg, note); // o notebook não pergunta de novo
+    assert.equal(note.ids().length, mesmo ? 3 : 5); assert.deepEqual(note.ids(), fone.ids());
+    const n = gh.envios(); await sincronizar(cfg, fone); await sincronizar(cfg, note); assert.equal(gh.envios(), n); // e fica estável
+  }
+});
 
 test('sincronização: dois aparelhos convergem, mesmo gravando ao mesmo tempo', async () => {
   const note = aparelho(pacote([{ id: 'a', atualizadoEm: '1' }])), iphone = aparelho(pacote([{ id: 'b', atualizadoEm: '1' }]));

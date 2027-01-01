@@ -2,6 +2,7 @@
 // para que a sincronização entre aparelhos não ressuscite o que foi apagado.
 import * as cofre from './cofre.js';
 import { dataValida } from './datas.js';
+import { paresRepetidos, semRepetir, HaRepetidos } from './juntar.js';
 
 export const TIPOS = ['ativo', 'operacao', 'evento', 'provento', 'caixa', 'preferencia'];
 const PADRAO = { id: 'geral', modoCaixa: 'informado' };
@@ -138,8 +139,18 @@ export function validarRetrato(j, daqui) {
   return j;
 }
 
-/** modo 'juntar' preserva o que há aqui; 'substituir' apaga tudo antes. As datas originais são mantidas. */
-export async function incorporar(j, modo = 'juntar') {
+/**
+ * Junta o que veio de outro aparelho. Com lançamentos iguais sem resposta, não grava nada e lança HaRepetidos.
+ * @param decisoes chave do par => true (é o mesmo negócio, fica um) | false (são dois, ficam os dois)
+ */
+export async function juntar(j, decisoes = new Map()) {
+  validarRetrato(j, mapa('ativo'));
+  const pares = paresRepetidos(estado, j, mesclar(estado, j));
+  if (pares.some(p => !decisoes.has(p.chave))) throw new HaRepetidos(pares);
+  return incorporar(j, 'juntar', pares.filter(p => decisoes.get(p.chave)));
+}
+/** modo 'juntar' preserva o que há aqui; 'substituir' apaga tudo antes. As datas originais são mantidas. `mesmos` são os pares que ficam uma vez só. */
+export async function incorporar(j, modo = 'juntar', mesmos = []) {
   validarRetrato(j, modo === 'substituir' ? null : mapa('ativo'));
   const pares = [];
   if (modo === 'substituir') {
@@ -148,7 +159,7 @@ export async function incorporar(j, modo = 'juntar') {
     for (const [k, q] of Object.entries(j.excluidos ?? {})) pares.push([`excluido/${k}`, q]);
     for (const [id, pontos] of Object.entries(j.series ?? {})) pares.push([`serie/${id}`, { pontos }]);
   } else {
-    const { salvar, excluir } = mesclar(estado, j);
+    const { salvar, excluir } = semRepetir(mesclar(estado, j), mesmos);
     for (const [t, r] of salvar) pares.push([`${t}/${r.id}`, r], [`excluido/${t}/${r.id}`, undefined]);
     for (const [k, q] of excluir) pares.push([k, undefined], [`excluido/${k}`, q]);
     for (const [id, pontos] of Object.entries(j.series ?? {})) { const s = juntarSerie(id, pontos); if (s) pares.push([`serie/${id}`, s]); }

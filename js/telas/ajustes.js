@@ -1,6 +1,6 @@
 import { html, acoes, aviso, folha, campo, nota, icone, entregar, confirmar, ErroDeCampo } from '../ui.js';
 import * as f from '../formato.js';
-import { estado, mapa, lista, salvar, retrato, incorporar, mesclar, validarRetrato, apagarTudo, gravarMercado, demo, iniciar, preferencias } from '../estado.js';
+import { estado, mapa, lista, salvar, retrato, incorporar, juntar, validarRetrato, apagarTudo, gravarMercado, demo, iniciar, preferencias } from '../estado.js';
 import { hoje } from '../datas.js';
 import { visao } from '../visao.js';
 import { chaves, atualizar, buscarHistorico } from '../atualizar.js';
@@ -10,7 +10,8 @@ import { LIVRES } from '../fontes/brapi.js';
 import { FONTES } from '../motor/precos.js';
 import { lerArquivo } from '../importar/planilha.js';
 import { identificar, normalizarTicker } from '../importar/reconhecer.js';
-import { repetidosAoJuntar } from '../importar/conferir.js';
+import { HaRepetidos } from '../juntar.js';
+import { perguntarRepetidos, avisoDeRepetidos } from './repetidos.js';
 import { entrarNaDemo } from '../demo.js';
 import { testar } from '../sincronia.js';
 import { situacaoDoBanco } from './importar.js';
@@ -33,7 +34,7 @@ function menu() {
       ${item('ajustes/precos', 'rentabilidade', 'Histórico de preços', 'para a rentabilidade por cotas')}
       ${item('ajustes/caixa', 'carteira', 'Controle de caixa', preferencias().modoCaixa === 'controlado' ? 'calculado pelos lançamentos' : 'saldo informado')}
       ${item('ajustes/backup', 'disco', 'Backup e exportação', estado.meta.ultimoBackup ? `último em ${f.dataHora(estado.meta.ultimoBackup)}` : 'nenhum backup feito')}
-      ${item('ajustes/sincronia', 'girar', 'Notebook e iPhone', sinc ? (sinc.erro ? 'com erro na última sincronização' : `sincronizado em ${f.dataHora(sinc.em)}`) : 'levar os dados de um para o outro')}
+      ${item('ajustes/sincronia', 'girar', 'Notebook e iPhone', sinc ? (sinc.erro ? 'com erro na última sincronização' : sinc.repetidos ? 'esperando a sua resposta' : `sincronizado em ${f.dataHora(sinc.em)}`) : 'levar os dados de um para o outro')}
       ${item('ajustes/conexoes', 'tomada', 'Conexão com B3 e bancos', 'o que é possível e o que não é')}
       ${item('ajustes/instalar', 'celular', 'Instalar no iPhone')}
       ${item('metodos', 'metodos', 'Como calculamos', 'preço médio, eventos e rentabilidade')}</div></section>
@@ -140,16 +141,14 @@ acoes.restaurar = async (_, el) => {
   const tem = ['operacao', 'provento', 'evento', 'caixa'].some(t => lista(t).length), conta = t => j.registros[t]?.length ?? 0;
   folha({ titulo: 'Restaurar backup', salvar: 'Restaurar', corpo: html`<p>Feito em ${f.dataHora(j.geradoEm)}, com ${conta('operacao')} operações, ${conta('provento')} proventos e ${conta('evento')} eventos.</p>${tem ? campo('O que fazer com os dados deste aparelho', 'modo', { valor: 'juntar', opcoes: [['juntar', 'Juntar: vence a alteração mais recente'], ['substituir', 'Substituir: apagar os daqui']], dica: 'Para substituir, você guarda antes uma cópia do que está aqui.' }) : html`<input type="hidden" name="modo" value="juntar">`}`,
     async aoSalvar(d) {
-      if (d.modo === 'juntar' && !(await aceitaRepetidos(j))) return false;
       if (d.modo === 'substituir' && !(await entregar(`prumo-antes-de-restaurar-${hoje()}.json`, JSON.stringify(retrato())))) throw new ErroDeCampo({ modo: 'A cópia do que está aqui não foi guardada, então nada foi apagado nem restaurado.' });
-      const m = await incorporar(j, d.modo); aviso(m ? 'Backup restaurado.' : 'Nada mudou: os dados já estavam aqui.'); atualizar({ manual: true }).catch(() => {});
+      const m = d.modo === 'substituir' ? await incorporar(j, 'substituir') : await juntarPerguntando(j); if (m == null) return false;
+      aviso(m ? 'Backup restaurado.' : 'Nada mudou: os dados já estavam aqui.'); atualizar({ manual: true }).catch(() => {});
     } });
 };
-/** Juntar compara por lançamento, não por conteúdo: avisa antes quando o mesmo negócio foi registrado em separado aqui e lá. */
-function aceitaRepetidos(j) {
-  const l = repetidosAoJuntar(estado.registros, j.registros, mesclar(estado, j).salvar); if (!l.length) return true;
-  const [t, r] = l[0], quando = f.data(r.data ?? r.dataPagamento), codigo = mapa('ativo').get(r.ativoId)?.ticker ?? '', exemplo = { operacao: `a ${r.tipo} de ${codigo} em ${quando}`, provento: `o provento de ${codigo} em ${quando}`, evento: `o evento de ${codigo} em ${quando}`, caixa: `o movimento de caixa de ${quando}` }[t], um = l.length === 1;
-  return confirmar({ titulo: 'Lançamentos em dobro', texto: `${l.length} ${um ? 'lançamento do backup já existe' : 'lançamentos do backup já existem'} aqui, ${um ? 'registrado' : 'registrados'} em separado neste aparelho${um ? `: ${exemplo}` : `, como ${exemplo}`}. Se você juntar, ${um ? 'ele conta' : 'eles contam'} duas vezes nas quantidades e nos valores. Para ficar só com o que está no backup, volte e escolha “Substituir”.`, sim: 'Juntar mesmo assim', nao: 'Voltar' });
+/** Com lançamentos iguais aqui e no backup, pergunta antes. Devolve null se a pessoa desistir. */
+async function juntarPerguntando(j) {
+  try { return await juntar(j); } catch (e) { if (!(e instanceof HaRepetidos)) throw e; const respostas = await perguntarRepetidos(e.pares, 'no backup'); return respostas && juntar(j, respostas); }
 }
 acoes.exportar = ({ qual }) => {
   const a = r => mapa('ativo').get(r.ativoId), porData = c => (x, y) => x[c].localeCompare(y[c]); let t;
@@ -161,9 +160,9 @@ acoes.exportar = ({ qual }) => {
 
 function sincronia() {
   const c = estado.meta.sincronia;
-  return html`<div class="pilha">${nota(html`<p>Importe cada extrato em <b>um aparelho só</b> e deixe o outro receber. O mesmo extrato importado nos dois entra em dobro ao juntar ou sincronizar: o Prumo não sabe que são os mesmos negócios. No jeito por arquivo, ele avisa antes de gravar.</p>`)}
+  return html`<div class="pilha">${nota(html`<p>Importe cada extrato em <b>um aparelho só</b> e deixe o outro receber. Se o mesmo negócio estiver registrado nos dois, o Prumo pergunta antes de juntar.</p>`)}${avisoDeRepetidos()}
     <section class="cartao"><header><h2>Jeito simples: por arquivo</h2></header><div class="texto"><ol><li>No notebook, <b>Backup e exportação › Fazer backup</b>.</li><li>Mande o arquivo ao iPhone por AirDrop ou iCloud Drive.</li><li>No iPhone, <b>Restaurar backup › Juntar</b>. Vence a alteração mais recente de cada lançamento.</li></ol></div></section>
-    <section class="cartao"><header><h2>Automático: pelo seu GitHub</h2>${c ? html`<span class="selo ${c.erro ? 'erro' : 'ok'}">${c.erro ? 'com erro' : 'ligado'}</span>` : ''}</header>
+    <section class="cartao"><header><h2>Automático: pelo seu GitHub</h2>${c ? html`<span class="selo ${c.erro ? 'erro' : c.repetidos ? 'atencao' : 'ok'}">${c.erro ? 'com erro' : c.repetidos ? 'em espera' : 'ligado'}</span>` : ''}</header>
       ${c ? html`<p>Repositório <b>${c.repo}</b>. ${c.em ? `Última sincronização em ${f.dataHora(c.em)}.` : ''}</p>${c.erro ? nota(html`<p>${c.erro}</p>`, 'erro') : ''}<div class="linha" style="margin-top:14px"><button class="botao primario" data-acao="sincronizarAgora">Sincronizar agora</button><button class="botao" data-acao="configurarSincronia">Alterar</button><button class="link" data-acao="desligarSincronia">Desligar neste aparelho</button></div>` : html`<div class="texto"><p>O Prumo grava um arquivo <b>cifrado</b> em um repositório privado seu. A cifra é feita no aparelho: sem a sua frase-senha, nem o GitHub consegue ler. Cada versão fica guardada, então serve também de backup.</p>
         <ol><li>No GitHub, crie um repositório <b>privado</b> e vazio, por exemplo <code>carteira-dados</code>.</li><li>Em <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">criar token de acesso fino</a>, escolha <b>Only select repositories</b> com esse repositório e, em Permissions, <b>Contents: Read and write</b>. Nada além disso.</li><li>Cole o token aqui e invente uma frase-senha. Repita os mesmos dados no outro aparelho.</li></ol><p><b>Se você esquecer a frase-senha, não há como recuperá-la.</b> Os dados continuam nos aparelhos.</p></div><button class="botao primario" style="margin-top:14px" data-acao="configurarSincronia">Configurar</button>`}</section></div>`;
 }

@@ -1,5 +1,7 @@
 import { html, acoes, icone, aviso } from './ui.js';
-import { estado, assinar, iniciar, demo, lista, retrato, incorporar, gravarMercado } from './estado.js';
+import { estado, assinar, iniciar, demo, lista, retrato, juntar, gravarMercado } from './estado.js';
+import { HaRepetidos } from './juntar.js';
+import { perguntarRepetidos } from './telas/repetidos.js';
 import { ligarGraficos } from './graficos.js';
 import { novaVisita, contar, recontar, entrar, parar, parado, fotografar, fluir, esconderDica } from './animacao.js';
 import { filtro } from './visao.js';
@@ -106,10 +108,20 @@ acoes.atualizar = async () => {
 };
 
 let sincronizando = null, interromper = null, relogio;
-acoes.sincronizarAgora = async () => { const r = await rodarSincronia(); if (r) aviso(r.recebidas ? 'Sincronizado: chegaram mudanças do outro aparelho.' : 'Sincronizado.'); };
+acoes.sincronizarAgora = async () => concluirSincronia(await rodarSincronia());
+acoes.conferirRepetidos = () => { aviso('Buscando os lançamentos do outro aparelho…'); return acoes.sincronizarAgora(); };
+function concluirSincronia(r) {
+  // A pergunta fica aberta o tempo que a pessoa precisar: quem chamou não espera por ela.
+  if (r?.repetidos) responderRepetidos(r.repetidos).catch(e => { console.error(e); aviso(e.message, { erro: true }); });
+  else if (r) aviso(r.recebidas ? 'Sincronizado: chegaram mudanças do outro aparelho.' : 'Sincronizado.');
+}
+async function responderRepetidos(pares) {
+  const decisoes = await perguntarRepetidos(pares); if (!decisoes) return;
+  await acoes.pararSincronia(); concluirSincronia(await rodarSincronia(decisoes)); // o outro aparelho pode ter mudado nesse meio-tempo: aí pergunta de novo
+}
 /** Cancela a sincronia em curso e espera ela sair: depois disto, nada dela grava mais neste aparelho. */
 acoes.pararSincronia = async () => { clearTimeout(relogio); interromper?.abort(); await sincronizando?.catch(() => {}); };
-function rodarSincronia() {
+function rodarSincronia(decisoes) {
   const c = estado.meta.sincronia; if (!c || demo()) return null;
   return (sincronizando ??= (async () => {
     interromper = new AbortController(); const sinal = interromper.signal, cfg = { ...c, sinal };
@@ -117,10 +129,10 @@ function rodarSincronia() {
     const valida = () => { const s = estado.meta.sincronia; return !sinal.aborted && !demo() && ['repo', 'token', 'senha'].every(k => s?.[k] === c[k]); };
     const anotar = x => gravarMercado({ meta: { sincronia: { ...estado.meta.sincronia, ...x } } });
     try {
-      const r = await sincronizar(cfg, { retrato, incorporar, valida }); if (!valida()) return null;
+      const r = await sincronizar(cfg, { retrato, incorporar: j => juntar(j, decisoes), valida }).catch(e => { if (e instanceof HaRepetidos) return { recebidas: 0, repetidos: e.pares }; throw e; }); if (!valida()) return null;
       if (r.recebidas) atualizar().catch(e => console.warn(e));
       await buscarDoBanco(cfg, valida); if (!valida()) return null;
-      await anotar({ em: new Date().toISOString(), erro: undefined }); return r;
+      await anotar({ erro: undefined, repetidos: r.repetidos?.length, ...(!r.repetidos && { em: new Date().toISOString() }) }); return r;
     } catch (e) { if (!valida()) return null; await anotar({ erro: e.message }); throw e; }
   })().finally(() => { sincronizando = interromper = null; assinaturaSalva = resumoDosDados(); }));
 }
