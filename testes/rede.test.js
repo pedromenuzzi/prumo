@@ -15,6 +15,14 @@ test('rede: o Banco Central é sempre consultado sem cache, e o aviso começa co
   assert.deepEqual(modos, ['no-store']); assert.equal(d['2026-12-30'][0], 0.05);
   await assert.rejects(com(async () => new Response('', { status: 500 }), () => serieDoBC(12, '2026-12-01', '2026-12-31')), /^ErroFonte|^Error: O Banco Central respondeu com erro 500/);
 });
+test('Banco Central: mais de dez anos vai em partes, sem dia repetido nem faltando', async () => {
+  const pedidos = [], iso = t => t.split('/').reverse().join('-'), falso = async u => { const q = new URL(u).searchParams, [a, b] = [iso(q.get('dataInicial')), iso(q.get('dataFinal'))]; pedidos.push([a, b]); return Response.json([{ data: q.get('dataInicial'), valor: '0.01' }, { data: q.get('dataFinal'), valor: '0.02' }]); };
+  const d = await com(falso, () => serieDoBC(12, '2005-02-28', '2026-12-31'));
+  assert.deepEqual(pedidos, [['2005-02-28', '2015-02-27'], ['2015-02-28', '2025-02-27'], ['2025-02-28', '2026-12-31']]); assert.equal(Object.keys(d).length, 6);
+  pedidos.length = 0; await com(falso, () => serieDoBC(12, '2016-12-22', '2026-12-31')); assert.equal(pedidos.length, 2);
+  pedidos.length = 0; await com(falso, () => serieDoBC(12, '2026-12-22', '2026-12-31')); assert.deepEqual(pedidos, [['2026-12-22', '2026-12-31']]);
+  await assert.rejects(com(async u => (/2015/.test(u) ? new Response('', { status: 500 }) : falso(u)), () => serieDoBC(12, '2005-02-28', '2026-12-31')), /erro 500/); // parte que falta não vira série incompleta
+});
 test('logo do exterior: só imagem, só do endereço da própria Twelve Data', async () => {
   assert.equal(await com(async () => Response.json({ url: 'https://outro.test/x.png' }), () => logo({ ticker: 'AAAA', mercado: 'EUA' }, 'k')), null);
   assert.equal(await com(async () => Response.json({ url: 'https://api.twelvedata.com/logo/a.com' }), () => logo({ ticker: 'AAAA', mercado: 'EUA' }, 'k')), 'https://api.twelvedata.com/logo/a.com');
