@@ -22,7 +22,7 @@ acoes.filtrar = (_, el) => { filtro[el.name] = el.value; acoes.redesenhar(); };
 /** No celular, os filtros abrem em uma folha; a linha só fica na tela quando algum está ligado. */
 acoes.abrirFiltros = () => {
   const usados = t => [...new Set(lista('ativo').map(a => a[t]))], sel = (nome, rotulo, opcoes) => html`<label class="campo"><span>${rotulo}</span><select name="${nome}">${opcoes.map(([v, t]) => html`<option value="${v}" ${v === filtro[nome] ? html`selected` : ''}>${t}</option>`)}</select></label>`;
-  folha({ titulo: 'Filtrar', salvar: 'Aplicar', excluir: filtro.mercado || filtro.classe || filtro.conta ? 'Limpar' : null, aoExcluir: () => acoes.limparFiltros(), aoSalvar: d => { Object.assign(filtro, d); acoes.redesenhar(); },
+  folha({ titulo: 'Filtrar', salvar: 'Aplicar', perguntar: false, excluir: filtro.mercado || filtro.classe || filtro.conta ? 'Limpar' : null, aoExcluir: () => acoes.limparFiltros(), aoSalvar: d => { Object.assign(filtro, d); acoes.redesenhar(); },
     corpo: html`${sel('mercado', 'Mercado', [['', 'Todos'], ...usados('mercado').map(m => [m, MERCADOS[m]])])}${sel('classe', 'Classe', [['', 'Todas'], ...[...new Set(usados('classe').map(grupoDe))].map(c => [c, CLASSES[c]])])}${sel('conta', 'Corretora', [['', 'Todas'], ...contas().map(c => [c, c])])}` });
 };
 acoes.limparFiltros = () => { Object.assign(filtro, { mercado: '', classe: '', conta: '' }); acoes.redesenhar(); };

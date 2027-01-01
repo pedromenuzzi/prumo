@@ -20,7 +20,12 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('change', e => { if (e.target.matches('select[data-acao], input[data-acao]')) executar(e.target); });
 async function executar(el) {
-  try { await acoes[el.dataset.acao]?.(el.dataset, el); } catch (erro) { console.error(erro); aviso(erro.message || 'Algo deu errado.', { erro: true }); }
+  try { await acoes[el.dataset.acao]?.(el.dataset, el); } catch (erro) { console.error(erro); falhar(erro, el.closest('dialog')); }
+}
+/** O aviso do rodapé fica atrás de uma folha aberta: o erro do que você fez nela aparece dentro dela. */
+function falhar(erro, d) {
+  const texto = erro.message || 'Algo deu errado.', lugar = d?.open && d.querySelector('.erro-da-folha');
+  if (lugar) lugar.textContent = texto; else aviso(texto, { erro: true });
 }
 
 export function aviso(texto, { erro = false, acao, rotulo } = {}) {
@@ -31,59 +36,68 @@ export function aviso(texto, { erro = false, acao, rotulo } = {}) {
   setTimeout(() => el.remove(), acao || erro ? 9000 : 4500);
 }
 
-/** Abre uma folha com formulário. aoSalvar(dados, form) pode lançar ErroDeCampo; devolver false mantém aberta. */
-/** No celular, a folha fecha puxando o cabeçalho para baixo. */
-function arrastarParaFechar(d, fechar) {
+/** No celular, a folha fecha puxando o cabeçalho para baixo. `sair` devolve false quando ela precisa perguntar antes. */
+function arrastarParaFechar(d, fechar, sair) {
   const cab = d.querySelector('header'); let y0 = null, dy = 0, t0 = 0;
   cab.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' || e.target.closest('button') || innerWidth >= 760) return; y0 = e.clientY; dy = 0; t0 = e.timeStamp; cab.setPointerCapture(e.pointerId); d.style.transition = 'none'; });
   cab.addEventListener('pointermove', e => { if (y0 == null) return; dy = Math.max(0, e.clientY - y0); d.style.transform = `translateY(${dy}px)`; });
   const soltar = e => {
     if (y0 == null) return; const rapido = dy > 30 && dy / Math.max(1, e.timeStamp - t0) > 0.5; y0 = null; d.style.transition = 'transform .22s cubic-bezier(.22,.8,.24,1)';
-    if (e.type !== 'pointercancel' && (dy > 110 || rapido)) { d.style.transform = 'translateY(100%)'; setTimeout(fechar, 190); } else d.style.transform = '';
+    if (e.type !== 'pointercancel' && (dy > 110 || rapido) && sair()) { d.style.transform = 'translateY(100%)'; setTimeout(fechar, 190); } else d.style.transform = '';
   };
   cab.addEventListener('pointerup', soltar); cab.addEventListener('pointercancel', soltar);
 }
 // O teclado do iPhone cobre a página em vez de encolhê-la: a folha sobe o tanto que ele ocupa.
 const visor = globalThis.visualViewport;
 if (visor) { const medir = () => document.documentElement.style.setProperty('--teclado', `${Math.max(0, Math.round(innerHeight - visor.height - visor.offsetTop))}px`); visor.addEventListener('resize', medir); visor.addEventListener('scroll', medir); }
-export function folha({ titulo, corpo, salvar = 'Salvar', aoSalvar, excluir, aoAbrir, aoExcluir }) {
+/** Abre uma folha com formulário. aoSalvar(dados, form) pode lançar ErroDeCampo; devolver false mantém aberta. `voltar` é o texto de um segundo botão, que só fecha; `perguntar: false` deixa sair sem confirmar. */
+export function folha({ titulo, corpo, salvar = 'Salvar', aoSalvar, excluir, voltar, perguntar = Boolean(aoSalvar), aoAbrir, aoExcluir }) {
   const d = document.createElement('dialog');
   d.innerHTML = html`<form novalidate aria-label="${titulo}"><header><h2>${titulo}</h2><button type="button" class="redondo" data-fechar aria-label="Fechar">${icone('fechar')}</button></header>
-    <div class="miolo">${corpo}</div>
-    ${aoSalvar || excluir ? html`<footer>${excluir ? html`<button type="button" class="botao perigo" data-excluir>${excluir}</button>` : ''}${aoSalvar ? html`<button class="botao primario">${salvar}</button>` : ''}</footer>` : ''}</form>`;
+    <div class="miolo">${corpo}</div><p class="erro-da-folha" role="alert"></p>
+    ${aoSalvar || excluir ? html`<footer>${excluir ? html`<button type="button" class="botao perigo" data-excluir>${excluir}</button>` : ''}${voltar ? html`<button type="button" class="botao" data-voltar>${voltar}</button>` : ''}${aoSalvar ? html`<button class="botao primario">${salvar}</button>` : ''}</footer>` : ''}</form>`;
   document.body.append(d);
   const form = d.querySelector('form'), fechar = () => d.close();
   d.addEventListener('close', () => d.remove());
-  d.querySelector('[data-fechar]').onclick = fechar;
-  d.addEventListener('pointerdown', e => { if (e.target === d) { const r = d.getBoundingClientRect(); if (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right) fechar(); } });
-  if (excluir) d.querySelector('[data-excluir]').onclick = async () => { if (await aoExcluir() !== false) fechar(); };
+  // Toque fora, Esc e arrasto saem sem querer: se algo foi preenchido, perguntam antes. O X fecha direto.
+  const conteudo = () => JSON.stringify([...new FormData(form)]); let inicial = null, perguntando = false;
+  const sair = () => {
+    if (!perguntar || inicial == null || conteudo() === inicial) return true;
+    if (!perguntando) { perguntando = true; confirmar({ titulo: 'Descartar o que você preencheu?', texto: 'O que está nesta folha ainda não foi salvo.', sim: 'Descartar', nao: 'Voltar' }).then(sim => { perguntando = false; if (sim) fechar(); }); }
+    return false;
+  };
+  d.querySelector('[data-fechar]').onclick = fechar; if (voltar) d.querySelector('[data-voltar]').onclick = fechar;
+  d.addEventListener('pointerdown', e => { if (e.target === d) { const r = d.getBoundingClientRect(); if ((e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right) && sair()) fechar(); } });
+  d.addEventListener('keydown', e => { if (e.key === 'Escape' && !e.defaultPrevented && !sair()) e.preventDefault(); });
+  d.addEventListener('cancel', e => { if (e.target === d && !sair()) e.preventDefault(); });
+  if (excluir) d.querySelector('[data-excluir]').onclick = async () => { try { if (await aoExcluir() !== false) fechar(); } catch (erro) { console.error(erro); falhar(erro, d); } };
   form.addEventListener('submit', async e => {
     e.preventDefault(); limparErros(form);
     const b = form.querySelector('footer .primario'); if (!b || b.disabled) return;
     b.disabled = true;
     try { if (await aoSalvar(Object.fromEntries(new FormData(form)), form) !== false) fechar(); }
-    catch (erro) { if (erro instanceof ErroDeCampo) mostrarErros(form, erro.campos); else { console.error(erro); aviso(erro.message, { erro: true }); } }
+    catch (erro) { if (erro instanceof ErroDeCampo) mostrarErros(form, erro.campos); else { console.error(erro); falhar(erro, d); } }
     finally { b.disabled = false; }
   });
-  arrastarParaFechar(d, fechar); d.showModal(); aoAbrir?.(form, fechar);
+  arrastarParaFechar(d, fechar, sair); d.showModal(); aoAbrir?.(form, fechar); inicial = conteudo();
   return { fechar, form };
 }
 export class ErroDeCampo extends Error { constructor(campos) { super('Confira os campos destacados.'); this.campos = campos; } }
-function limparErros(form) { form.querySelectorAll('.erro-campo').forEach(x => x.remove()); form.querySelectorAll('[aria-invalid]').forEach(x => x.removeAttribute('aria-invalid')); }
+function limparErros(form) { form.querySelector('.erro-da-folha').textContent = ''; form.querySelectorAll('.erro-campo').forEach(x => x.remove()); form.querySelectorAll('[aria-invalid]').forEach(x => x.removeAttribute('aria-invalid')); }
 function mostrarErros(form, campos) {
   let primeiro = null;
   for (const [nome, texto] of Object.entries(campos)) {
     const c = form.elements[nome], el = c?.length && !c.tagName ? c[0] : c;
-    if (!el) { aviso(texto, { erro: true }); continue; }
+    if (!el) { falhar({ message: texto }, form.closest('dialog')); continue; }
     el.setAttribute('aria-invalid', 'true'); primeiro ??= el;
     el.closest('.campo')?.append(Object.assign(document.createElement('span'), { className: 'erro-campo', textContent: texto }));
   }
   primeiro?.focus();
 }
-export function confirmar({ titulo, texto, sim = 'Confirmar', perigo = true }) {
+export function confirmar({ titulo, texto, sim = 'Confirmar', nao, perigo = true }) {
   return new Promise(ok => {
     let resposta = false;
-    const { form } = folha({ titulo, corpo: html`<p>${texto}</p>`, salvar: sim, aoSalvar: () => { resposta = true; } });
+    const { form } = folha({ titulo, corpo: html`<p>${texto}</p>`, salvar: sim, voltar: nao, aoSalvar: () => { resposta = true; } });
     if (perigo) form.querySelector('footer .primario').classList.add('perigo');
     form.closest('dialog').addEventListener('close', () => ok(resposta));
   });

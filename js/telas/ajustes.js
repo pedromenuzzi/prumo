@@ -149,7 +149,7 @@ acoes.restaurar = async (_, el) => {
 function aceitaRepetidos(j) {
   const l = repetidosAoJuntar(estado.registros, j.registros, mesclar(estado, j).salvar); if (!l.length) return true;
   const [t, r] = l[0], quando = f.data(r.data ?? r.dataPagamento), codigo = mapa('ativo').get(r.ativoId)?.ticker ?? '', exemplo = { operacao: `a ${r.tipo} de ${codigo} em ${quando}`, provento: `o provento de ${codigo} em ${quando}`, evento: `o evento de ${codigo} em ${quando}`, caixa: `o movimento de caixa de ${quando}` }[t], um = l.length === 1;
-  return confirmar({ titulo: 'Lançamentos em dobro', texto: `${l.length} ${um ? 'lançamento do backup já existe' : 'lançamentos do backup já existem'} aqui, ${um ? 'registrado' : 'registrados'} em separado neste aparelho${um ? `: ${exemplo}` : `, como ${exemplo}`}. Se você juntar, ${um ? 'ele conta' : 'eles contam'} duas vezes nas quantidades e nos valores. Para ficar só com o que está no backup, volte e escolha “Substituir”.`, sim: 'Juntar mesmo assim' });
+  return confirmar({ titulo: 'Lançamentos em dobro', texto: `${l.length} ${um ? 'lançamento do backup já existe' : 'lançamentos do backup já existem'} aqui, ${um ? 'registrado' : 'registrados'} em separado neste aparelho${um ? `: ${exemplo}` : `, como ${exemplo}`}. Se você juntar, ${um ? 'ele conta' : 'eles contam'} duas vezes nas quantidades e nos valores. Para ficar só com o que está no backup, volte e escolha “Substituir”.`, sim: 'Juntar mesmo assim', nao: 'Voltar' });
 }
 acoes.exportar = ({ qual }) => {
   const a = r => mapa('ativo').get(r.ativoId), porData = c => (x, y) => x[c].localeCompare(y[c]); let t;

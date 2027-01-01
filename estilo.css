@@ -207,6 +207,7 @@ dialog::backdrop { background: #030808b0; }
 dialog form, dialog .folha { display: flex; flex-direction: column; max-height: inherit; }
 dialog header { display: flex; align-items: center; gap: 10px; padding: 15px 18px 11px; } dialog header h2 { flex: 1; font-size: 19px; }
 dialog .miolo { overflow-y: auto; padding: 4px 18px 16px; display: grid; gap: 14px; grid-auto-rows: max-content; grid-template-columns: minmax(0, 1fr); overscroll-behavior: contain; }
+.erro-da-folha { color: var(--perda); font-size: 14px; } .erro-da-folha:not(:empty) { padding: 10px 18px; }
 dialog footer { display: flex; gap: 10px; padding: 12px 18px calc(12px + var(--base)); border-top: 1px solid var(--linha); } dialog footer .primario { flex: 1; }
 @media (max-width: 759px) { dialog { margin: auto 0 var(--teclado, 0px); border-radius: 20px 20px 0 0; max-height: calc(100dvh - var(--topo) - 12px - var(--teclado, 0px)); } dialog header { position: relative; padding-top: 20px; touch-action: none; } dialog header::before { content: ""; position: absolute; top: 8px; left: 50%; width: 38px; height: 4.5px; margin-left: -19px; border-radius: 3px; background: var(--linha2); } dialog[open] { animation: subir .22s ease-out; } }
 @media (min-width: 760px) { dialog { margin: auto; border-radius: 18px; max-height: min(820px, 92vh); } }
