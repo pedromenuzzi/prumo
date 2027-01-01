@@ -1,4 +1,4 @@
-import { html, acoes, aviso, folha, campo, nota, icone, entregar, confirmar } from '../ui.js';
+import { html, acoes, aviso, folha, campo, nota, icone, entregar, confirmar, ErroDeCampo } from '../ui.js';
 import * as f from '../formato.js';
 import { estado, mapa, lista, salvar, retrato, incorporar, validarRetrato, apagarTudo, gravarMercado, demo, iniciar, preferencias } from '../estado.js';
 import { hoje } from '../datas.js';
@@ -137,8 +137,8 @@ acoes.restaurar = async (_, el) => {
   let j; try { j = JSON.parse(await arq.text()); } catch { throw new Error('O arquivo não é um backup válido.'); }
   validarRetrato(j); if (j.demonstracao) throw new Error('Este backup é da demonstração e não pode entrar na sua carteira.');
   const tem = lista('operacao').length + lista('provento').length, conta = t => j.registros[t]?.length ?? 0;
-  folha({ titulo: 'Restaurar backup', salvar: 'Restaurar', corpo: html`<p>Feito em ${f.dataHora(j.geradoEm)}, com ${conta('operacao')} operações, ${conta('provento')} proventos e ${conta('evento')} eventos.</p>${tem ? campo('O que fazer com os dados deste aparelho', 'modo', { valor: 'juntar', opcoes: [['juntar', 'Juntar: vence a alteração mais recente'], ['substituir', 'Substituir: apagar os daqui']] }) : html`<input type="hidden" name="modo" value="juntar">`}`,
-    async aoSalvar(d) { if (d.modo === 'substituir') await entregar(`prumo-antes-de-restaurar-${hoje()}.json`, JSON.stringify(retrato())); const m = await incorporar(j, d.modo); aviso(m ? 'Backup restaurado.' : 'Nada mudou: os dados já estavam aqui.'); atualizar({ manual: true }).catch(() => {}); } });
+  folha({ titulo: 'Restaurar backup', salvar: 'Restaurar', corpo: html`<p>Feito em ${f.dataHora(j.geradoEm)}, com ${conta('operacao')} operações, ${conta('provento')} proventos e ${conta('evento')} eventos.</p>${tem ? campo('O que fazer com os dados deste aparelho', 'modo', { valor: 'juntar', opcoes: [['juntar', 'Juntar: vence a alteração mais recente'], ['substituir', 'Substituir: apagar os daqui']], dica: 'Para substituir, você guarda antes uma cópia do que está aqui.' }) : html`<input type="hidden" name="modo" value="juntar">`}`,
+    async aoSalvar(d) { if (d.modo === 'substituir' && !(await entregar(`prumo-antes-de-restaurar-${hoje()}.json`, JSON.stringify(retrato())))) throw new ErroDeCampo({ modo: 'A cópia do que está aqui não foi guardada, então nada foi apagado nem restaurado.' }); const m = await incorporar(j, d.modo); aviso(m ? 'Backup restaurado.' : 'Nada mudou: os dados já estavam aqui.'); atualizar({ manual: true }).catch(() => {}); } });
 };
 acoes.exportar = ({ qual }) => {
   const a = r => mapa('ativo').get(r.ativoId), porData = c => (x, y) => x[c].localeCompare(y[c]); let t;
