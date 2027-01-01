@@ -56,6 +56,8 @@ function navegar() {
   t.finished.finally(() => { delete raiz.dataset.vai; document.querySelectorAll('.marca-ativo[style*=view-transition]').forEach(x => { x.style.viewTransitionName = ''; }); });
 }
 document.addEventListener('click', e => {
+  // "Ir para o conteúdo" leva o foco, não a tela: o endereço depois do # é das telas.
+  if (e.target.closest?.('.pular')) { e.preventDefault(); $('conteudo').focus(); return; }
   const a = e.target.closest?.('a[href^="#/"]'); if (!a) return;
   // Voltar de verdade, sem empilhar mais uma página no histórico.
   if (a.matches('.voltar') && a.getAttribute('href') === veioDe) { e.preventDefault(); history.back(); return; }

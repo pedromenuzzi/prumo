@@ -51,6 +51,7 @@ button { cursor: pointer; }
 .botao { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 42px; padding: 8px 15px; border: 1px solid var(--linha2); border-radius: 11px; background: transparent; color: var(--tinta); font-weight: 550; text-decoration: none; }
 .botao, .redondo, .segmentos button, .comparar button, .editar, .ajuda { transition: background-color .16s, border-color .16s, color .16s, transform .12s; -webkit-tap-highlight-color: transparent; } :is(.botao, .redondo, .comparar button):active { transform: scale(.96); }
 @media (hover: hover) { .botao:hover { background: var(--cartao2); } } .botao:disabled { opacity: .5; cursor: default; }
+.botao:has(input:focus-visible) { outline: 2px solid var(--acento); outline-offset: 2px; }
 .botao.primario { background: var(--acento); border-color: var(--acento); color: var(--sobre-acento); }
 @media (hover: hover) { .botao.primario:hover { background: #a3d9f6; } }
 .botao.perigo { color: var(--perda); border-color: color-mix(in srgb, var(--perda) 45%, transparent); }

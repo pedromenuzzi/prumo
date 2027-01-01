@@ -58,14 +58,14 @@ function leitor(d) {
 // ——— Escolha de ativo ———
 const seletorDeAtivo = (ativo, rotulo = 'Ativo') => html`
   <div class="par"><label class="campo"><span>Mercado</span><select name="mercado">${Object.entries(MERCADOS).map(([k, v]) => html`<option value="${k}" ${k === (ativo?.mercado ?? 'B3') ? html`selected` : ''}>${v}</option>`)}</select></label>
-  <div class="campo busca"><label for="campo-ativo">${rotulo}</label><input id="campo-ativo" name="ativo" value="${ativo?.ticker ?? ''}" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Código ou nome" role="combobox" aria-expanded="false" aria-controls="sugestoes"><div class="sugestoes" id="sugestoes" role="listbox" hidden></div></div></div>
+  <div class="campo busca"><label for="campo-ativo">${rotulo}</label><input id="campo-ativo" name="ativo" value="${ativo?.ticker ?? ''}" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Código ou nome" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="sugestoes"><div class="sugestoes" id="sugestoes" role="listbox" hidden></div></div></div>
   <div data-ativo-info></div>`;
 
 /** Liga o campo de ativo. Devolve uma função que resolve o ativo escolhido (existente ou novo) ou lança erro de campo. */
 function ligarSeletor(form, inicial, aoMudar = () => {}) {
   let escolhido = inicial ?? null, temporizador, marcado = -1, opcoes = [];
   const entrada = form.elements.ativo, caixa = form.querySelector('.sugestoes'), info = form.querySelector('[data-ativo-info]'), mercado = form.elements.mercado;
-  const abrir = sim => { caixa.hidden = !sim; entrada.setAttribute('aria-expanded', sim); marcado = -1; };
+  const abrir = sim => { caixa.hidden = !sim; entrada.setAttribute('aria-expanded', sim); entrada.removeAttribute('aria-activedescendant'); marcado = -1; };
   const mostrar = async () => {
     if (!escolhido) { info.replaceChildren(); return; }
     const novo = !mapa('ativo').has(escolhido.id);
@@ -79,7 +79,7 @@ function ligarSeletor(form, inicial, aoMudar = () => {}) {
     }
   };
   const escolher = a => { escolhido = a; entrada.value = a.ticker; mercado.value = a.mercado; abrir(false); mostrar(); aoMudar(a); };
-  const listar = l => { opcoes = l; caixa.innerHTML = l.length ? l.map((a, i) => html`<button type="button" role="option" tabindex="-1" data-i="${i}"><b>${a.ticker}</b> <span class="mini suave">${a.bolsa ?? CLASSES[a.classe]}</span><small>${a.nome}</small></button>`).join('') : html`<p>Nada encontrado. Digite o código completo.</p>`; abrir(true); };
+  const listar = l => { opcoes = l; caixa.innerHTML = l.length ? l.map((a, i) => html`<button type="button" role="option" id="sugestao-${i}" tabindex="-1" data-i="${i}"><b>${a.ticker}</b> <span class="mini suave">${a.bolsa ?? CLASSES[a.classe]}</span><small>${a.nome}</small></button>`).join('') : html`<p>Nada encontrado. Digite o código completo.</p>`; abrir(true); };
   const procurar = () => {
     const q = f.semAcento(entrada.value.trim()).toUpperCase(), m = mercado.value; if (!q) return abrir(false);
     const meus = lista('ativo').filter(a => a.mercado === m && (a.ticker.startsWith(q) || f.semAcento(a.nome ?? '').toUpperCase().includes(q)));
@@ -109,7 +109,7 @@ function ligarSeletor(form, inicial, aoMudar = () => {}) {
   entrada.addEventListener('blur', () => setTimeout(() => { if (!caixa.contains(document.activeElement)) { abrir(false); resolverTexto(); } }, 160));
   entrada.addEventListener('keydown', e => {
     if (caixa.hidden) return; const n = opcoes.length;
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); marcado = (marcado + (e.key === 'ArrowDown' ? 1 : -1) + n) % n; [...caixa.children].forEach((x, i) => x.setAttribute('aria-selected', i === marcado)); caixa.children[marcado]?.scrollIntoView({ block: 'nearest' }); }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); marcado = (marcado + (e.key === 'ArrowDown' ? 1 : -1) + n) % n; [...caixa.children].forEach((x, i) => x.setAttribute('aria-selected', i === marcado)); if (opcoes[marcado]) entrada.setAttribute('aria-activedescendant', `sugestao-${marcado}`); caixa.children[marcado]?.scrollIntoView({ block: 'nearest' }); }
     else if (e.key === 'Enter' && marcado >= 0) { e.preventDefault(); escolher(opcoes[marcado]); }
     else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); abrir(false); }
     // Tab segue para o próximo campo: aceita a sugestão marcada, se houver, e o texto digitado é resolvido ao sair.
