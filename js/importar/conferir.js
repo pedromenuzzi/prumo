@@ -30,11 +30,11 @@ export function conferir(propostas, { ativos, operacoes, eventos, proventos, pre
     if (p.destino === 'evento' && p.dados.creditadoEm && p.dados.quantidadeRecebida && !p.dataInformada) { p.dados.data = p.dados.creditadoEm; delete p.dados.exConferida; }
   }
   const temCarteira = operacoes.length > 0;
-  direitosVendidos(propostas, operacoes); subscricoesExercidas(propostas);
+  direitosVendidos(propostas, operacoes); subscricoesExercidas(propostas); juntarCorretoras(propostas);
 
   for (const p of propostas) {
     p.checagens = []; p.falhas = []; p.duplicata = null; p.substitui = null; p.antiga = false;
-    if (p.destino === 'ignorar') continue;
+    if (p.destino === 'ignorar' || p.somada) continue;
     const d = p.dados;
     p.ativoId = idDoAtivo(d);
     const quando = d.data ?? d.dataPagamento;
@@ -73,6 +73,7 @@ export function conferir(propostas, { ativos, operacoes, eventos, proventos, pre
     else Object.assign(p.dados, { de: q, para: p.dados.tipo === 'desdobramento' ? q + novas : novas });
     if (p.duplicata && !p.manual) continue; // a conta só interessa se a pessoa disser que é outro evento
     p.checagens.push(p.dados.tipo === 'bonificacao' ? `Calculado: ${qtdBR(novas)} novas sobre ${qtdBR(q)} em carteira.` : `Calculado pela sua posição: ${qtdBR(q)} viraram ${qtdBR(p.dados.para)}.`);
+    if (p.corretoras) p.checagens.push(`Soma o que entrou em ${p.corretoras.join(' e ')}.`);
     if (ex?.preco) p.checagens.push(`O preço mudou de patamar em ${dataBR(ex.data)}: esta é a data ex. O extrato mostra o crédito, em ${dataBR(credito)}.`);
     else if (credito && !p.dataInformada) p.checagens.push(`O extrato traz o dia do crédito (${dataBR(credito)}), mas o preço muda antes, na data ex. Procure a data no aviso da empresa e toque em Corrigir.`);
   }
@@ -105,6 +106,22 @@ function direitosVendidos(propostas, operacoes) {
     const v = vendas.find(x => x.id === idDoAtivo(p.dados) && x.data >= p.dados.data);
     if (!v) continue;
     p.derivada = true; p.destino = 'operacao'; p.motivo = null; p.fixa = `Direitos que você recebeu e vendeu em ${dataBR(v.data)}. Entram com custo zero.`;
+  }
+}
+
+/** Com o ativo em duas corretoras, o extrato traz uma linha do mesmo evento para cada uma. A proporção é uma só e sai da soma: a primeira linha vale por todas. */
+function juntarCorretoras(propostas) {
+  const grupos = new Map();
+  for (const p of propostas) {
+    const o = p.original0; p.somada = false; p.corretoras = null;
+    if (o.destino !== 'evento' || p.destino !== 'evento' || !o.dados.quantidadeRecebida || !o.dados.conta || !o.dados.ticker) continue;
+    const k = [o.dados.mercado, o.dados.ticker, o.dados.tipo, o.dados.creditadoEm].join('|'), g = grupos.get(k) ?? grupos.set(k, []).get(k);
+    if (!g.some(x => x.original0.dados.conta === o.dados.conta)) g.push(p); // repetida na mesma corretora continua como possível duplicidade
+  }
+  for (const [a, ...outras] of grupos.values()) if (outras.length) {
+    a.corretoras = [a, ...outras].map(p => p.original0.dados.conta);
+    if (a.dados.quantidadeRecebida) a.dados.quantidadeRecebida = [a, ...outras].reduce((s, p) => s + p.original0.dados.quantidadeRecebida, 0);
+    for (const p of outras) { p.somada = true; p.resolvida = p.motivo = `Mesmo evento em outra corretora: já está somado na linha de ${a.original0.dados.conta}.`; }
   }
 }
 

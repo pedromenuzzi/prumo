@@ -306,6 +306,20 @@ test('grupamento: a queda na quantidade também acha a data ex; oscilação comu
   const [p] = conferir(linha(), c([['2024-04-15', 2], ['2024-04-16', 2.3], ['2024-04-18', 2.2]])); assert.deepEqual([p.dados.data, p.dados.exConferida], ['2024-04-18', undefined]);
 });
 
+test('o mesmo desdobramento em duas corretoras vira um evento só, com a soma das linhas', () => {
+  const em = (inst, q, tipo = 'Desdobro') => ['Credito', '18/04/2024', tipo, 'AAAA3 - EMPRESA A', inst, q, '-', '-'], XP = 'XP INVESTIMENTOS CCTVM S/A';
+  const c = carteira([op('compra', 'AAAA3', '2024-03-05', 100, 58), op('compra', 'AAAA3', '2024-03-06', 300, 58)]), ps = mov([em(INST, 100), em(XP, 300)]), [a, b] = conferir(ps, c);
+  assert.deepEqual([a.dados.de, a.dados.para, a.incluir, b.situacao, b.incluir], [400, 800, true, 'ignorar', false]); assert.match(a.checagens.join(), /Soma o que entrou/); assert.match(b.resolvida, /já está somado/);
+  const antes = structuredClone(a.dados); conferir(ps, c); assert.deepEqual(a.dados, antes); // conferir de novo não soma outra vez
+  // Corrigida à mão, a primeira linha continua valendo pelas duas.
+  delete a.dados.quantidadeRecebida; Object.assign(a.dados, { de: 1, para: 2 }); a.dataInformada = true; conferir(ps, c); assert.deepEqual([a.dados.de, a.dados.para, b.incluir], [1, 2, false]);
+  const [g] = conferir(mov([em(INST, 10, 'Grupamento'), em(XP, 30, 'Grupamento')]), c); assert.deepEqual([g.dados.de, g.dados.para], [400, 40]);
+  // Já gravado: nenhuma das duas volta.
+  assert.deepEqual(conferir(mov([em(INST, 100), em(XP, 300)]), { ...c, eventos: [{ ...antes, id: 'e', ativoId: 'B3:AAAA3' }] }).map(p => p.incluir), [false, false]);
+  // Duas linhas iguais na mesma corretora seguem como possível duplicidade.
+  const [x, y] = conferir(mov([em(INST, 400), em(INST, 400)]), c); assert.deepEqual([x.dados.para, y.incluir], [800, false]); assert.match(y.duplicata, /idêntica/);
+});
+
 const subscricao = [
   linhaDe('05/08/2024', 'Direito de Subscrição', 'FFFF12 - FUNDO F', 4), linhaDe('20/08/2024', 'Direitos de Subscrição - Exercido', 'FFFF12 - FUNDO F', 4, '-', '-', 'Debito'),
   linhaDe('21/08/2024', 'Recibo de Subscrição', 'FFFF13 - FUNDO F', 4, 150, 600), linhaDe('10/09/2024', 'Atualização', 'FFFF13 - FUNDO F', 4)];
