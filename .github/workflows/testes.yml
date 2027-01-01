@@ -1,0 +1,20 @@
+# Roda os testes a cada envio. Só lê o código: não publica nada e não usa nenhum dado de carteira.
+# Para desligar: aba Actions › Testes › Disable workflow.
+name: Testes
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: testes-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: npm test

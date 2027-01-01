@@ -171,3 +171,5 @@ npm test
 ```
 
 Os testes cobrem preço médio, eventos, câmbio, rentabilidade, importação, duplicidades, backup, cifra e demonstração.
+
+O GitHub também os roda a cada envio (`.github/workflows/testes.yml`), só com permissão de leitura. Se algum falhar, o resultado aparece na aba **Actions**.
