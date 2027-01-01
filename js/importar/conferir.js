@@ -9,6 +9,21 @@ export const assinatura = (destino, d, ativoId) =>
     : destino === 'provento' ? `p|${ativoId}|${d.tipo}|${d.dataPagamento}|${r(d.valorBruto - (d.imposto || 0), 2)}`
       : `e|${ativoId}|${d.tipo}|${d.data}`;
 
+/**
+ * O que um backup traria de novo e é igual a um lançamento que só existe aqui, com outro id: o mesmo negócio registrado em separado nos dois aparelhos.
+ * Dois negócios iguais que já estão juntos no backup não contam. Só aponta: quem decide é a pessoa.
+ * @param daqui registros deste aparelho, em mapas | @param doBackup registros do backup, em listas | @param novos [[tipo, registro]] que `mesclar` gravaria
+ */
+export function repetidosAoJuntar(daqui, doBackup, novos) {
+  const chave = (t, x) => (t === 'caixa' ? `c|${x.tipo}|${x.data}|${x.moeda}|${r(x.valor, 2)}|${x.conta ?? ''}` : assinatura(t, x, x.ativoId)), soAqui = new Map(), achados = [];
+  for (const t of ['operacao', 'provento', 'evento', 'caixa']) {
+    const la = new Set((doBackup[t] ?? []).map(x => x.id));
+    for (const x of daqui[t].values()) if (!la.has(x.id)) soAqui.set(chave(t, x), (soAqui.get(chave(t, x)) ?? 0) + 1);
+    for (const [tipo, x] of novos) if (tipo === t && !daqui[t].has(x.id)) { const k = chave(t, x), n = soAqui.get(k) ?? 0; if (n) { soAqui.set(k, n - 1); achados.push([t, x]); } }
+  }
+  return achados;
+}
+
 export const idDoAtivo = d => (d.ticker && d.mercado ? `${d.mercado}:${d.ticker}` : null);
 
 /**

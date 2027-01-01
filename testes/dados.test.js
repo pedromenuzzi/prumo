@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { cifrar, decifrar } from '../js/cripto.js';
 import { mesclar, validarRetrato } from '../js/estado.js';
 import { sincronizar, impressao, SincroniaInterrompida } from '../js/sincronia.js';
+import { repetidosAoJuntar } from '../js/importar/conferir.js';
 import { lerCotahist } from '../js/fontes/cotahist.js';
 import { doCatalogo } from '../js/fontes/brapi.js';
 import { pregao } from '../js/datas.js';
@@ -22,6 +23,19 @@ test('mesclar: vence a alteração mais recente e o que foi excluído não volta
   const m = mesclar(aqui, pacote([{ id: 'a', v: 2, atualizadoEm: '2025-01-03' }, { id: 'c', v: 1, atualizadoEm: '2025-01-04' }, { id: 'd', v: 1, atualizadoEm: '2025-01-01' }], { 'operacao/b': '2025-01-04' }));
   assert.deepEqual(m.salvar.map(([, r]) => `${r.id}${r.v}`), ['a2', 'd1']); assert.deepEqual(m.excluir, []);
   assert.equal(mesclar(aqui, pacote([], { 'operacao/a': '2025-01-09' })).excluir.length, 1);
+});
+test('juntar: aponta o mesmo negócio registrado em separado nos dois aparelhos, e só ele', () => {
+  const o = (id, x = {}) => ({ id, tipo: 'compra', ativoId: 'B3:AAAA3', data: '2025-02-10', quantidade: 100, preco: 36.5, atualizadoEm: '1', ...x });
+  const contar = (daqui, dela, t = 'operacao') => { const l = local(pacote()), b = pacote(); for (const x of daqui) l.registros[t].set(x.id, x); b.registros[t] = dela; return repetidosAoJuntar(l.registros, b.registros, mesclar(l, b).salvar).map(([, r]) => r.id); };
+  assert.deepEqual(contar([o('a1')], [o('b1')]), ['b1']);
+  assert.deepEqual(contar([o('a1'), o('a2')], [o('b1'), o('b2'), o('b3')]), ['b1', 'b2']); // dois iguais aqui explicam só dois de lá
+  assert.deepEqual(contar([o('a1')], [o('a1', { atualizadoEm: '2', preco: 37 })]), []); // o mesmo lançamento, alterado
+  assert.deepEqual(contar([o('a1')], [o('a1'), o('b1')]), []); // dois negócios iguais que o backup já separa
+  assert.deepEqual(contar([o('a1')], [o('b1', { data: '2025-02-11' })]), []);
+  const cx = (id, valor) => ({ id, tipo: 'aporte', data: '2025-02-10', moeda: 'BRL', valor, atualizadoEm: '1' });
+  assert.deepEqual(contar([cx('a', 500)], [cx('b', 500), cx('c', 200)], 'caixa'), ['b']);
+  const ev = id => ({ id, tipo: 'desdobramento', ativoId: 'B3:AAAA3', data: '2025-02-10', de: 1, para: 2, atualizadoEm: '1' });
+  assert.deepEqual(contar([ev('a')], [ev('b')], 'evento'), ['b']);
 });
 
 /** Simula a API de conteúdo do GitHub, com recusa quando o sha está velho. */
