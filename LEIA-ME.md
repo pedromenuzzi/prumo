@@ -79,7 +79,7 @@ ETFs de renda fixa não vêm no COTAHIST. A rentabilidade é calculada sem eles,
 
 ## Notebook e iPhone
 
-- **Por arquivo:** faça o backup em um aparelho e, no outro, use **Restaurar backup › Juntar**. Vence a alteração mais recente de cada lançamento. Importe cada extrato em um aparelho só. Se o mesmo negócio estiver registrado nos dois, o app mostra a lista e pergunta quais são o mesmo, antes de gravar. Vale também para a sincronização pelo GitHub, que espera a resposta sem enviar nem receber nada.
+- **Por arquivo:** faça o backup em um aparelho e, no outro, use **Restaurar backup › Juntar**. Vence a alteração mais recente de cada lançamento. Importe cada extrato em um aparelho só. Se o mesmo negócio estiver registrado nos dois, o app mostra a lista e pergunta quais são o mesmo, antes de gravar. Vale também para a sincronização pelo GitHub, que espera a resposta sem enviar nem receber nada. Com a sincronização ligada, **Substituir** pergunta se a troca vale para todos os aparelhos ou só para este, que então deixa de sincronizar.
 - **Automático:** o Prumo grava um arquivo cifrado em um repositório **privado** seu no GitHub. É preciso criar um token com acesso só a esse repositório e escolher uma frase-senha. Se ela for esquecida, o arquivo não pode ser aberto.
 
 ## Segurança

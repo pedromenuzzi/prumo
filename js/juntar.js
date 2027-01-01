@@ -48,3 +48,22 @@ export function semRepetir({ salvar, excluir }, mesmos, agora = new Date().toISO
   for (const p of mesmos) { const { sai } = qualFica(p); fora.set(`${p.tipo}/${sai.id}`, [sai.atualizadoEm > agora ? sai.atualizadoEm : agora, sai === p.aqui]); }
   return { salvar: salvar.filter(([t, x]) => !fora.has(`${t}/${x.id}`)), excluir: [...excluir, ...[...fora].map(([k, [quando, aqui]]) => [k, quando, aqui])] };
 }
+
+/**
+ * Um backup que vale para todos os aparelhos. Sem isto, a sincronia traria de volta o que a restauração tirou: lá o backup é só um retrato mais velho.
+ * O que existe aqui e não está nele ganha marca de exclusão; o que ele traz diferente do daqui passa a ser a alteração mais recente.
+ * Os ativos cadastrados não são excluídos: outro aparelho pode ter lançamentos deles que este ainda não conhece.
+ */
+export function voltarAo(local, j, agora = new Date().toISOString()) {
+  const registros = {}, excluidos = { ...j.excluidos, ...Object.fromEntries(local.excluidos) }; let ultima = '';
+  for (const m of Object.values(local.registros)) for (const r of m.values()) if (r.atualizadoEm > ultima) ultima = r.atualizadoEm;
+  for (const q of Object.values(excluidos)) if (q > ultima) ultima = q;
+  // Um instante depois de tudo o que já existe, mesmo que um dos aparelhos esteja com o relógio adiantado.
+  const quando = ultima < agora ? agora : new Date(new Date(ultima).getTime() + 1).toISOString();
+  for (const [tipo, daqui] of Object.entries(local.registros)) {
+    registros[tipo] = (j.registros[tipo] ?? []).map(r => (daqui.get(r.id)?.atualizadoEm === r.atualizadoEm ? r : { ...r, atualizadoEm: quando }));
+    const ficam = new Set(registros[tipo].map(r => r.id)); for (const id of ficam) delete excluidos[`${tipo}/${id}`];
+    if (!['ativo', 'preferencia'].includes(tipo)) for (const id of daqui.keys()) if (!ficam.has(id)) excluidos[`${tipo}/${id}`] = quando;
+  }
+  return { ...j, registros, excluidos };
+}

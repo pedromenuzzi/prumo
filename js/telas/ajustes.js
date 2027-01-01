@@ -10,7 +10,7 @@ import { LIVRES } from '../fontes/brapi.js';
 import { FONTES } from '../motor/precos.js';
 import { lerArquivo } from '../importar/planilha.js';
 import { identificar, normalizarTicker } from '../importar/reconhecer.js';
-import { HaRepetidos } from '../juntar.js';
+import { HaRepetidos, voltarAo } from '../juntar.js';
 import { perguntarRepetidos, avisoDeRepetidos } from './repetidos.js';
 import { entrarNaDemo } from '../demo.js';
 import { testar } from '../sincronia.js';
@@ -139,11 +139,14 @@ acoes.restaurar = async (_, el) => {
   let j; try { j = JSON.parse(await arq.text()); } catch { throw new Error('O arquivo não é um backup válido.'); }
   validarRetrato(j, mapa('ativo'));
   const tem = ['operacao', 'provento', 'evento', 'caixa'].some(t => lista(t).length), conta = t => j.registros[t]?.length ?? 0;
-  folha({ titulo: 'Restaurar backup', salvar: 'Restaurar', corpo: html`<p>Feito em ${f.dataHora(j.geradoEm)}, com ${conta('operacao')} operações, ${conta('provento')} proventos e ${conta('evento')} eventos.</p>${tem ? campo('O que fazer com os dados deste aparelho', 'modo', { valor: 'juntar', opcoes: [['juntar', 'Juntar: vence a alteração mais recente'], ['substituir', 'Substituir: apagar os daqui']], dica: 'Para substituir, você guarda antes uma cópia do que está aqui.' }) : html`<input type="hidden" name="modo" value="juntar">`}`,
+  folha({ titulo: 'Restaurar backup', salvar: 'Restaurar', corpo: html`<p>Feito em ${f.dataHora(j.geradoEm)}, com ${conta('operacao')} operações, ${conta('provento')} proventos e ${conta('evento')} eventos.</p>${tem ? campo('O que fazer com os dados deste aparelho', 'modo', { valor: 'juntar', opcoes: [['juntar', 'Juntar: vence a alteração mais recente'], ...(estado.meta.sincronia ? [['todos', 'Substituir em todos os aparelhos'], ['aqui', 'Substituir só neste e desligar a sincronização']] : [['substituir', 'Substituir: apagar os daqui']])], dica: `Para substituir, você guarda antes uma cópia do que está aqui.${estado.meta.sincronia ? ' “Em todos” tira do outro aparelho o que não está no backup.' : ''}` }) : html`<input type="hidden" name="modo" value="juntar">`}`,
     async aoSalvar(d) {
-      if (d.modo === 'substituir' && !(await entregar(`prumo-antes-de-restaurar-${hoje()}.json`, JSON.stringify(retrato())))) throw new ErroDeCampo({ modo: 'A cópia do que está aqui não foi guardada, então nada foi apagado nem restaurado.' });
-      const m = d.modo === 'substituir' ? await incorporar(j, 'substituir') : await juntarPerguntando(j); if (m == null) return false;
-      aviso(m ? 'Backup restaurado.' : 'Nada mudou: os dados já estavam aqui.'); atualizar({ manual: true }).catch(() => {});
+      const trocar = d.modo !== 'juntar';
+      if (trocar && !(await entregar(`prumo-antes-de-restaurar-${hoje()}.json`, JSON.stringify(retrato())))) throw new ErroDeCampo({ modo: 'A cópia do que está aqui não foi guardada, então nada foi apagado nem restaurado.' });
+      if (trocar) await acoes.pararSincronia(); // o que ela estivesse trazendo voltaria por cima
+      const m = trocar ? await incorporar(d.modo === 'todos' ? voltarAo(estado, j) : j, 'substituir') : await juntarPerguntando(j); if (m == null) return false;
+      if (d.modo === 'aqui') await gravarMercado({ meta: { sincronia: undefined } });
+      aviso(d.modo === 'todos' ? 'Backup restaurado. O outro aparelho recebe a troca na próxima sincronização.' : d.modo === 'aqui' ? 'Backup restaurado só neste aparelho, e a sincronização foi desligada aqui.' : m ? 'Backup restaurado.' : 'Nada mudou: os dados já estavam aqui.'); atualizar({ manual: true }).catch(() => {});
     } });
 };
 /** Com lançamentos iguais aqui e no backup, pergunta antes. Devolve null se a pessoa desistir. */

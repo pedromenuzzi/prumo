@@ -4,7 +4,7 @@ import { cifrar, decifrar } from '../js/cripto.js';
 import { explicar } from '../js/cofre.js';
 import { mesclar, validarRetrato } from '../js/estado.js';
 import { sincronizar, impressao, SincroniaInterrompida } from '../js/sincronia.js';
-import { paresRepetidos, semRepetir, HaRepetidos } from '../js/juntar.js';
+import { paresRepetidos, semRepetir, voltarAo, HaRepetidos } from '../js/juntar.js';
 import { lerCotahist } from '../js/fontes/cotahist.js';
 import { doCatalogo } from '../js/fontes/brapi.js';
 import { pregao } from '../js/datas.js';
@@ -92,7 +92,7 @@ const aparelho = p => { let atual = p; return { ver: () => atual, retrato: () =>
 /** Como o app: para quando há lançamentos iguais sem resposta; com resposta, grava exclusões também. */
 function aparelhoQuePergunta(p) {
   const l = local(p);
-  const a = { decisoes: new Map(), ids: () => [...l.registros.operacao.keys()].sort(), retrato: () => ({ ...pacote(), registros: Object.fromEntries(Object.entries(l.registros).map(([t, m]) => [t, [...m.values()]])), excluidos: Object.fromEntries(l.excluidos) }),
+  const a = { decisoes: new Map(), local: l, ids: () => [...l.registros.operacao.keys()].sort(), retrato: () => ({ ...pacote(), registros: Object.fromEntries(Object.entries(l.registros).map(([t, m]) => [t, [...m.values()]])), excluidos: Object.fromEntries(l.excluidos) }),
     incorporar: async j => {
       const m = mesclar(l, j), pares = paresRepetidos(l, j, m); if (pares.some(x => !a.decisoes.has(x.chave))) throw new HaRepetidos(pares);
       const r = semRepetir(m, pares.filter(x => a.decisoes.get(x.chave)), '2025-04-01');
@@ -126,6 +126,19 @@ test('sincronização: dois aparelhos convergem, mesmo gravando ao mesmo tempo',
   assert.equal(impressao(note.ver()), impressao(iphone.ver())); assert.equal(note.ver().registros.operacao.length, 2);
   assert.ok(!gh.conteudo().includes('operacao'));
   const antes = gh.envios(); assert.equal((await sincronizar({ ...cfg, buscar: gh.buscar }, note)).enviou, false); assert.equal(gh.envios(), antes);
+});
+test('voltar a um backup em todos os aparelhos: o que saiu não volta, e o que foi alterado ou excluído depois é desfeito', async () => {
+  const o = (id, x = {}) => ({ id, tipo: 'compra', ativoId: 'B3:AAAA3', data: '2025-02-10', quantidade: 100, preco: 36.5, atualizadoEm: '2025-03-01', ...x }), dia = (id, d, x) => o(id, { data: `2025-02-${d}`, ...x });
+  const note = aparelhoQuePergunta(pacote([dia('a', 10), dia('b', 11, { preco: 99, atualizadoEm: '2099-01-01' }), dia('novo', 12)], { 'operacao/c': '2025-03-20' })), fone = aparelhoQuePergunta(pacote());
+  const gh = github(), cfg = { repo: 'u/dados', token: 'certo', senha: 'frase', buscar: gh.buscar };
+  await sincronizar(cfg, note); await sincronizar(cfg, fone); assert.deepEqual(fone.ids(), ['a', 'b', 'novo']);
+  const j = voltarAo(note.local, pacote([dia('a', 10), dia('b', 11), dia('c', 13)]), '2025-04-01'); // b foi alterado (com relógio adiantado), c foi excluído e novo entrou depois do backup
+  assert.equal(j.registros.operacao[0].atualizadoEm, '2025-03-01'); // o que não mudou fica como estava
+  note.local.registros.operacao = new Map(j.registros.operacao.map(x => [x.id, x])); note.local.excluidos = new Map(Object.entries(j.excluidos));
+  await sincronizar(cfg, note); await sincronizar(cfg, fone); await sincronizar(cfg, note);
+  assert.deepEqual(note.ids(), ['a', 'b', 'c']); assert.deepEqual(fone.ids(), ['a', 'b', 'c']);
+  for (const x of [note, fone]) assert.equal(x.local.registros.operacao.get('b').preco, 36.5);
+  const n = gh.envios(); await sincronizar(cfg, fone); await sincronizar(cfg, note); assert.equal(gh.envios(), n);
 });
 test('sincronização recusa repositório público e token inválido', async () => {
   const a = aparelho(pacote());
